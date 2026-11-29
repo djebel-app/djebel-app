@@ -53,6 +53,90 @@ class Dj_App_Request_Test extends TestCase
         $this->assertStringContainsString('arch=x64', $alias_url);
     }
 
+    /**
+     * Pins REMOTE_ADDR as the address, IPv4 and IPv6 alike, and a forwarded header never
+     * replacing it: the header comes from the client and could name any address.
+     */
+    public function testGetUserIPReadsRemoteAddr()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+        $this->assertSame('203.0.113.9', $req_obj->getUserIP());
+
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.77';
+        $_SERVER['HTTP_X_REAL_IP'] = '198.51.100.78';
+        $this->assertSame('203.0.113.9', $req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '2001:db8::7';
+        $this->assertSame('2001:db8::7', $req_obj->getUserIP());
+    }
+
+    /**
+     * Pins '' for a missing, empty or malformed REMOTE_ADDR, so a caller never counts or matches
+     * on something that is not an address.
+     */
+    public function testGetUserIPIsEmptyWithoutAValidAddress()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        unset($_SERVER['REMOTE_ADDR']);
+        $this->assertEmpty($req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '';
+        $this->assertEmpty($req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9<script>';
+        $this->assertEmpty($req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '999.0.0.1';
+        $this->assertEmpty($req_obj->getUserIP());
+    }
+
+    /**
+     * Pins the filter's answer replacing REMOTE_ADDR, for a site whose proxy leaves its own
+     * address there, and that answer being validated too.
+     */
+    public function testGetUserIPTakesTheFilteredAddress()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.5';
+
+        Dj_App_Hooks::addFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpFromProxy']);
+
+        try {
+            $proxy_ip = $req_obj->getUserIP();
+        } finally {
+            $is_proxy_filter_removed = Dj_App_Hooks::removeFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpFromProxy']);
+        }
+
+        $this->assertSame('198.51.100.20', $proxy_ip);
+        $this->assertTrue($is_proxy_filter_removed);
+
+        Dj_App_Hooks::addFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpMalformed']);
+
+        try {
+            $malformed_ip = $req_obj->getUserIP();
+        } finally {
+            $is_malformed_filter_removed = Dj_App_Hooks::removeFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpMalformed']);
+        }
+
+        $this->assertEmpty($malformed_ip);
+        $this->assertTrue($is_malformed_filter_removed);
+
+        $this->assertSame('10.0.0.5', $req_obj->getUserIP());
+    }
+
+    public static function filterUserIpFromProxy($user_ip, $ctx = [])
+    {
+        return '198.51.100.20';
+    }
+
+    public static function filterUserIpMalformed($user_ip, $ctx = [])
+    {
+        return 'not-an-address';
+    }
+
     public function testRequestMethodChecks()
     {
         $req_obj = Dj_App_Request::getInstance();

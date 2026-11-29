@@ -1056,6 +1056,24 @@ CLEAR_AND_REDIRECT_HTML;
     }
 
     /**
+     * The visitor's IP address. The web server, or the proxy in front of it, puts it in REMOTE_ADDR,
+     * so that is the one value read: a forwarded header is sent by the client and can name any
+     * address. A site whose proxy leaves its own address there supplies the visitor's through the
+     * app.core.request.user_ip filter. The result is validated either way, so '' means no usable
+     * address.
+     * Dj_App_Request::getInstance()->getUserIP();
+     * @return string
+     */
+    public function getUserIP() {
+        $remote_addr = empty($_SERVER['REMOTE_ADDR']) ? '' : $_SERVER['REMOTE_ADDR'];
+        $filtered_ip = Dj_App_Hooks::applyFilter('app.core.request.user_ip', $remote_addr);
+        $valid_ip = filter_var($filtered_ip, FILTER_VALIDATE_IP);
+        $user_ip = empty($valid_ip) ? '' : $valid_ip;
+
+        return $user_ip;
+    }
+
+    /**
      * Efficiently checks if the current request is AJAX
      * Checks both standard XMLHttpRequest and custom headers
      * 
