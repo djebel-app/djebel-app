@@ -93,6 +93,26 @@ class Dj_App_Env_Test extends TestCase
     }
 
     /**
+     * Pins that djebel's environment comes from DJEBEL_APP_ENV alone: another app on the same
+     * server may set APP_ENV for itself, and its staging must not make djebel print dumps.
+     */
+    public function testGetAppEnvIgnoresTheBareName()
+    {
+        Dj_App_Env::set('APP_ENV', 'staging');
+
+        $env_name = Dj_App_Env::getAppEnv();
+
+        $this->assertNotEquals('staging', $env_name, 'a bare APP_ENV declares nothing for djebel');
+        $this->assertFalse(Dj_App_Env::isStaging(), 'a bare APP_ENV makes no work box');
+
+        Dj_App_Env::set('DJEBEL_APP_ENV', 'live');
+
+        $env_name = Dj_App_Env::getAppEnv();
+
+        $this->assertEquals('live', $env_name, 'DJEBEL_APP_ENV declares it, the bare name beside it');
+    }
+
+    /**
      * The bootstrap primes REQUEST_METHOD and REQUEST_URI to fake a web request, so the CLI
      * check is the only thing left answering false here — drop it and this case fails.
      */

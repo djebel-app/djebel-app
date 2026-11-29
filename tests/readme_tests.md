@@ -98,12 +98,12 @@ The tool is a convenience over PHPUnit, not a replacement. The equivalent long f
 
 ```bash
 cd tests
-DJEBEL_TEST_FILES=/abs/path/djebel-markdown/plugin.php \
+DJEBEL_APP_TOOL_TESTING_FILES=/abs/path/djebel-markdown/plugin.php \
   ./vendor/bin/phpunit --bootstrap ../tools/testing/bootstrap.php --no-configuration \
   /abs/path/djebel-markdown/tests/
 ```
 
-`DJEBEL_TEST_FILES` is how a framework-owned bootstrap learns which addon to load:
+`DJEBEL_APP_TOOL_TESTING_FILES` is how a framework-owned bootstrap learns which addon to load:
 PHPUnit owns `argv`, so a bootstrap cannot take arguments of its own and the environment
 is the only channel. Absolute file paths, `:` separated. Leave it unset and only the
 framework loads — which is what the framework's own suite needs.
@@ -118,8 +118,9 @@ cd tests
 
 ## Run off
 
-`Dj_App_Config::cfg('a.b.c')` resolves an env var, trying `a.b.c`, then `A_B_C`, then
-`DJEBEL_A_B_C`. So the run/serve gate is settable from the environment with no code change:
+`Dj_App_Config::cfg('app.core.run')` reads `DJEBEL_APP_CORE_RUN` from the environment (the full
+lookup order is in `docs/developers/config.md`). So the run/serve gate is settable from the
+environment with no code change:
 
 | Env var | Effect |
 |---|---|

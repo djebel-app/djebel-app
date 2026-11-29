@@ -47,10 +47,19 @@ key with no entry there is env/constant only.
 **`cfg('app.core.foo')`** tries, in order:
 
 1. `getenv('app.core.foo')` — the raw key
-2. `getenv('APP_CORE_FOO')` — non-word chars to `_`, uppercased
-3. `getenv('DJEBEL_APP_CORE_FOO')` — same, `DJEBEL_` prefixed
-4. `constant('APP_CORE_FOO')`, then `constant('DJEBEL_APP_CORE_FOO')`
+2. `getenv('DJEBEL_APP_CORE_FOO')` — non-word chars to `_`, uppercased, under the `DJEBEL_APP_`
+   prefix every djebel name carries: a key under `app.` gets `DJEBEL_`, any other key the whole
+   prefix (`env_file` is read as `DJEBEL_APP_ENV_FILE`), and a key given as `DJEBEL_APP_FOO` is
+   used as it is
+3. `constant('DJEBEL_APP_CORE_FOO')`
+4. `getenv('APP_CORE_FOO')`, then `constant('APP_CORE_FOO')` — the bare name, read only while
+   no `DJEBEL_APP_` name is set, env or constant
 5. the `$default` argument
+
+The bare name comes last because another app on the same server may set it for itself:
+`APP_DEBUG`, `APP_ENV` and `DB_PREFIX` are common names. A key no other app may steer is read
+with `[ 'prefixed_only' => 1, ]` in the third argument, which skips the raw key and the bare
+name and reads only the `DJEBEL_APP_` name, env then constant; debug mode is read that way.
 
 The resolved value passes through `replaceSystemVars()` and the `app.core.cfg` filter,
 then is written back to the environment so later reads in the same request are cheap.
@@ -75,7 +84,7 @@ An `app.ini` value may be decided by the environment:
 djebel-static-content.cache = @dj_if env.DEV_ENV:0
 
 ; compare against a value; != negates
-djebel-faq.cache = @dj_if env.APP_ENV=prod:1
+djebel-faq.cache = @dj_if env.DJEBEL_APP_ENV=prod:1
 ```
 
 Format is `@dj_if env.CONDITION:RESULT`. With no `=`, the condition is true when the env
@@ -267,7 +276,7 @@ again as JSON. After a switch back, its JSON entries keep working until they exp
 
 | Key | Default | What it does |
 |---|---|---|
-| `app.debug` | `false` | Debug mode. |
+| `app.debug` | `false` | Debug mode: the error page and the plugin crash box show their details. Read only from `DJEBEL_APP_DEBUG`, env or constant; the bare `APP_DEBUG` is a name other apps set for themselves. |
 | `app.error_logging` | `true` | Write PHP errors to a log. |
 | `app.error_log_file` | *(derived)* | Where those errors go. |
 | `app.request.finish_request_time_limit` | `120` | Seconds allowed for post-response work after the client is released. |

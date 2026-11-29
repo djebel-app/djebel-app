@@ -186,6 +186,45 @@ class Dj_App_Bootstrap_Test extends TestCase {
     }
 
     /**
+     * Pins that the error page and the plugin crash box show their details only for djebel's own
+     * DJEBEL_APP_DEBUG: another app on the same server may set APP_DEBUG for itself, and the
+     * details name files, classes and messages.
+     */
+    public function testDebugDetailsNeedTheDjebelName()
+    {
+        $boot_env = [
+            'DJEBEL_APP_CONTENT_DIR' => DJEBEL_APP_TEST_DATA_DIR . '/headless/content_init_throw',
+            'APP_DEBUG' => '1',
+        ];
+
+        // The div, not the class name: the page's own CSS names the class on every error page.
+        $details_div = "<div class='djebel-app-error-details'>";
+        $boot_res = $this->runBoot($boot_env);
+
+        $this->assertStringContainsString('Something went wrong.', $boot_res['output'], 'a bare APP_DEBUG gets the public error page');
+        $this->assertStringNotContainsString($details_div, $boot_res['output'], 'a bare APP_DEBUG gets no details');
+
+        $boot_env['DJEBEL_APP_DEBUG'] = '1';
+        $boot_res = $this->runBoot($boot_env);
+
+        $this->assertStringContainsString($details_div, $boot_res['output'], 'DJEBEL_APP_DEBUG gets the details');
+
+        $crash_env = [
+            'APP_DEBUG' => '1',
+        ];
+
+        $boot_res = $this->runBoot($crash_env);
+
+        $this->assertStringContainsString('Plugin [crash_fixture] crashed: error', $boot_res['output'], 'a bare APP_DEBUG gets the public crash box');
+
+        $crash_env['DJEBEL_APP_DEBUG'] = '1';
+        $boot_res = $this->runBoot($crash_env);
+
+        $this->assertStringContainsString('Plugin [crash_fixture] crashed:', $boot_res['output'], 'the crash box is there');
+        $this->assertStringNotContainsString('Plugin [crash_fixture] crashed: error', $boot_res['output'], 'DJEBEL_APP_DEBUG gets the crash message');
+    }
+
+    /**
      * Pins that an error in headless never answers with a page: plain text with the ref, and
      * JSON with the ref for an AJAX call.
      */

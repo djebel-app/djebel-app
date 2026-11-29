@@ -2,10 +2,10 @@
 /**
  * Shared bootstrap for PLUGIN, THEME and LIB test suites.
  *
- * Loads the framework with run off, then the entry files named by DJEBEL_TEST_FILES. An addon ships only its test files:
- * the setup lives here, written once, instead of a copy inside every addon.
+ * Loads the framework with run off, then the entry files named by DJEBEL_APP_TOOL_TESTING_FILES. An addon ships only
+ * its test files: the setup lives here, written once, instead of a copy inside every addon.
  *
- * DJEBEL_TEST_FILES holds absolute file paths separated by ':'. Entry files are named
+ * DJEBEL_APP_TOOL_TESTING_FILES holds absolute file paths separated by ':'. Entry files are named
  * explicitly rather than guessed, because the entry differs by addon type. List
  * several when a suite needs a sibling addon loaded too.
  *
@@ -20,7 +20,7 @@
 // loading on top of it.
 require_once dirname(__DIR__, 2) . '/tests/bootstrap.php';
 
-$test_files = getenv('DJEBEL_TEST_FILES');
+$test_files = getenv('DJEBEL_APP_TOOL_TESTING_FILES');
 
 // Optional on purpose: with nothing named, the framework alone is loaded, which is
 // exactly what the framework's OWN suite needs. One bootstrap covers both.
@@ -37,7 +37,7 @@ foreach ($test_files as $test_file) {
     }
 
     if (!is_file($test_file)) {
-        die("DJEBEL_TEST_FILES entry not found: {$test_file}\n");
+        die("DJEBEL_APP_TOOL_TESTING_FILES entry not found: {$test_file}\n");
     }
 
     require_once $test_file;

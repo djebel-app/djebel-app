@@ -36,7 +36,7 @@ foreach ($args as $arg) {
 }
 
 try {
-    // Positional args are the addon dirs; parseArgs returns them under numeric keys.
+    // The numeric keys hold the positional args, which are the addon dirs.
     $addon_dirs = [];
 
     foreach ($params as $key => $val) {
@@ -54,8 +54,8 @@ try {
 
     $entry_files = [];
     $tests_dirs = [];
-    // --entry accepts a list (a,b or a|b) and a repeated flag, which parseArgs already
-    // returns as an array. Flattened here so both forms land in one place.
+    // --entry takes a list (a,b or a|b) and can be repeated, which arrives as an array.
+    // Flattened here so both forms land in one place.
     $entry_override = empty($params['entry']) ? '' : $params['entry'];
     $entry_names_override = [];
 
@@ -147,7 +147,7 @@ try {
     $test_files_env = implode(':', $entry_files);
 
     if (!empty($test_files_env)) {
-        putenv('DJEBEL_TEST_FILES=' . $test_files_env);
+        putenv('DJEBEL_APP_TOOL_TESTING_FILES=' . $test_files_env);
     }
 
     $bootstrap_file = __DIR__ . '/bootstrap.php';

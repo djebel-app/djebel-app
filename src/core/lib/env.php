@@ -29,7 +29,9 @@ class Dj_App_Env {
             return Dj_App_Env::$env_name;
         }
 
-        $env_name = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV,APP_ENV');
+        // DJEBEL_APP_ENV alone: another app on the same server may set APP_ENV for itself, and its
+        // staging would make this a work box that prints dumps on its pages.
+        $env_name = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV');
 
         // A desktop session means a workstation, and a workstation is a dev box. It is only a
         // DEFAULT now: an install that declares an environment, and a listener that overrides
@@ -241,7 +243,7 @@ class Dj_App_Env {
 
     /**
      * Gets the value of an environment variable. Accepts ALTERNATIVE names too —
-     * an array or a CSV list ('DJEBEL_APP_ENV,APP_ENV') — the first SET value wins.
+     * an array or a CSV list ('MY_APP_KEY,MY_KEY') — the first SET value wins.
      * Dj_App_Env::getEnv();
      * @param string|array $key
      * @return string
@@ -321,7 +323,7 @@ class Dj_App_Env {
 
     /**
      * Searches for a value in an environment variable or in a constant or defaults to a value.
-     * Accepts CSV fallback keys — 'DJEBEL_APP_ENV,APP_ENV' — first non-empty wins.
+     * Accepts CSV fallback keys — 'MY_APP_KEY,MY_KEY' — first non-empty wins.
      * Dj_App_Env::getEnvConst();
      * @param string $key
      * @param mixed $default

@@ -91,6 +91,7 @@ All tool env vars use the `DJEBEL_APP_TOOL_` prefix followed by the tool name:
 | pkg.php | `DJEBEL_APP_TOOL_PKG_` | `DJEBEL_APP_TOOL_PKG_BUILD_DIR`, `DJEBEL_APP_TOOL_PKG_PHAR_NAME`, `DJEBEL_APP_TOOL_PKG_COMPRESSION_LEVEL`, `DJEBEL_APP_TOOL_PKG_VERBOSE` |
 | bundle.php | `DJEBEL_APP_TOOL_BUNDLE_` | `DJEBEL_APP_TOOL_BUNDLE_TARGET_DIR`, `DJEBEL_APP_TOOL_BUNDLE_COMPRESSION_LEVEL`, `DJEBEL_APP_TOOL_BUNDLE_VERBOSE` |
 | release.php | `DJEBEL_APP_TOOL_RELEASE_` | `DJEBEL_APP_TOOL_RELEASE_PLUGIN_DIR`, `DJEBEL_APP_TOOL_RELEASE_THEME_DIR`, `DJEBEL_APP_TOOL_RELEASE_BUILD_DIR`, `DJEBEL_APP_TOOL_RELEASE_DRY_RUN` |
+| testing/run.php | `DJEBEL_APP_TOOL_TESTING_` | `DJEBEL_APP_TOOL_TESTING_FILES` (the entry files it hands its bootstrap) |
 
 Pattern: `DJEBEL_APP_TOOL_{TOOL_NAME}_{VARIABLE}`
 
@@ -886,7 +887,7 @@ This is **Djebel**, a PHP-based CMS framework (v0.0.1) with a plugin-based archi
 **Configuration System** (`Dj_App_Config`):
 - Environment variable management with fallback support
 - Supports nested configuration keys (e.g., `app.sys.app_base_dir`)
-- Auto-formats keys to uppercase with `DJEBEL_` prefix
+- Auto-formats keys to uppercase under the `DJEBEL_APP_` prefix every djebel env var carries
 - System variable replacement (e.g., `{home}` expansion)
 
 **Hook System** (`src/core/lib/hooks.php`):
@@ -943,7 +944,7 @@ tests/                # PHPUnit test suite
 ### Configuration Management
 
 The system uses a cascading configuration approach:
-1. Environment variables (with `DJEBEL_` prefix)
+1. Environment variables (with the `DJEBEL_APP_` prefix)
 2. PHP constants
 3. Default values
 4. Hook filters for dynamic modification

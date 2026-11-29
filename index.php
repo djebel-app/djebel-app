@@ -32,7 +32,7 @@ $app_conf_dir = Dj_App_Util::getCoreConfDir();
 $config_env_file = Dj_App_Config::cfg('env_file', $app_conf_dir . '/.env');
 
 // Env specific conf? One file per env: .env_<env> fully replaces .env when it exists.
-$app_env = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV,APP_ENV');
+$app_env = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV');
 
 if (!empty($app_env)) {
     $app_env_fmt = Dj_App_String_Util::formatStringId($app_env);
@@ -327,39 +327,71 @@ class Dj_App_Config {
     const APP_LIB_DIR = 'lib_dir';
 
     /**
-     * Gets/sets cfg/env vars. If the original value is not found we'll set the fallback.
+     * Reads a config value from the environment or a constant, else $fallback_val. For
+     * app.core.foo it tries the env var app.core.foo, then DJEBEL_APP_CORE_FOO from the env, then
+     * the constant DJEBEL_APP_CORE_FOO, then the bare APP_CORE_FOO from the env, then the constant
+     * APP_CORE_FOO. Every djebel name starts with DJEBEL_APP_: env_file is read as
+     * DJEBEL_APP_ENV_FILE, and a key given as DJEBEL_APP_FOO is not prefixed again.
+     * The value it settles on passes through replaceSystemVars() and the
+     * app.core.cfg filter, and is kept in the env var app.core.foo for the next call.
      * There could be serialized env values, but we'll not handle that here.
-     * Dj_App_Config::cfg();
+     * Dj_App_Config::cfg('app.core.foo', $fallback_val);
      * @param string $key
-     * @param mixed $val
-     * @param array $attribs
+     * @param mixed $fallback_val
+     * @param array $attribs override: 1 puts $fallback_val in place of a value found in the env,
+     *              and an empty $fallback_val removes the kept one; prefixed_only: 1 reads only
+     *              the DJEBEL_APP_ name, env then constant, for a key no other app may steer
      * @return string
      */
     public static function cfg($key, $fallback_val = '', $attribs = [])
     {
-        try {
-            $key_fmt = $key;
-            $key_fmt = preg_replace('#[^\w]+#si', '_', $key_fmt);
-            $key_fmt = preg_replace('#\_+#si', '_', $key_fmt);
-            $key_fmt = strtoupper($key_fmt);
-            $key_fmt = trim($key_fmt, '_');
+        $key_fmt = $key;
+        $key_fmt = preg_replace('#[^\w]+#si', '_', $key_fmt);
+        $key_fmt = preg_replace('#\_+#si', '_', $key_fmt);
+        $key_fmt = strtoupper($key_fmt);
+        $key_fmt = trim($key_fmt, '_');
 
-            if (empty($key_fmt)) {
-                return $fallback_val;
+        // Outside the try: a return from inside it ran the finally on a $val never set.
+        if (empty($key_fmt)) {
+            return $fallback_val;
+        }
+
+        try {
+            $is_prefixed_only = !empty($attribs['prefixed_only']);
+
+            // The key as given holds what an earlier call kept, so a repeated read stops here. A
+            // prefixed_only read skips it, because a read without the flag may have kept a bare
+            // name's value there.
+            if ($is_prefixed_only) {
+                $val = false;
+            } else {
+                $val = getenv($key);
             }
 
-            $app_key_fmt = 'DJEBEL_' . $key_fmt;
+            if ($val === false) {
+                // Every djebel name starts with DJEBEL_APP_: a key under app. gets only the DJEBEL_,
+                // any other key gets both parts, and a key that has the whole prefix keeps it as it is.
+                if (strncmp($key_fmt, 'APP_', 4) == 0) {
+                    $app_key_fmt = 'DJEBEL_' . $key_fmt;
+                } elseif (strncmp($key_fmt, 'DJEBEL_APP_', 11) == 0) {
+                    $app_key_fmt = $key_fmt;
+                } else {
+                    $app_key_fmt = 'DJEBEL_APP_' . $key_fmt;
+                }
 
-            // First try with original key
-            $val = getenv($key);
+                $val = getenv($app_key_fmt);
+            }
 
             if ($val === false) {
-                // Try formatted key if original wasn't found
-                $val = getenv($key_fmt);
+                $is_app_const = defined($app_key_fmt);
 
-                if ($val === false) {
-                    // Try app-prefixed key if formatted wasn't found
-                    $val = getenv($app_key_fmt);
+                // The bare name, APP_DEBUG for app.debug, is the last resort, read only while no
+                // DJEBEL_APP_ name is set, env or constant: another app on the same server may set
+                // it for its own use.
+                $is_bare_name_read = !$is_app_const && !$is_prefixed_only;
+
+                if ($is_bare_name_read) {
+                    $val = getenv($key_fmt);
                 }
             }
 
@@ -367,23 +399,22 @@ class Dj_App_Config {
             // - $val === false means the env var wasn't found in any form
             // - $val === '' means it exists but is empty
             // - otherwise it has the actual value (including '0')
+            // No return in here: a value returned from the try is not the one the finally
+            // filters, so the first read of an env value skipped the filter.
             if ($val !== false) { // was found in the env
                 if (!empty($attribs['override'])) {
                     $val = $fallback_val;
                 }
-                return $val;
-            }
+            } else {
+                if ($is_app_const) {
+                    $val = constant($app_key_fmt);
+                } elseif ($is_bare_name_read && defined($key_fmt)) {
+                    $val = constant($key_fmt);
+                }
 
-            if (defined($key_fmt)) { // check const
-                $val = constant($key_fmt);
-            }
-
-            if (strlen($val) == 0 && defined($app_key_fmt)) { // check app const
-                $val = constant($app_key_fmt);
-            }
-
-            if (strlen($val) == 0) {
-                $val = $fallback_val;
+                if (strlen($val) == 0) {
+                    $val = $fallback_val;
+                }
             }
         } finally {
             $val = Dj_App_Config::replaceSystemVars($val);
@@ -625,7 +656,10 @@ class Dj_App_Bootstrap {
      */
     public static function renderErrorPage($params = []) {
         $exception = empty($params['exception']) ? null : $params['exception'];
-        $is_dev = Dj_App_Config::cfg('app.debug', false);
+
+        // Only djebel's own name may show internals: other apps set APP_DEBUG for themselves.
+        $cfg_attribs = [ 'prefixed_only' => 1, ];
+        $is_dev = Dj_App_Config::cfg('app.debug', false, $cfg_attribs);
 
         // Discard any partially rendered output so the error page renders alone.
         while (ob_get_level() > 0) {
