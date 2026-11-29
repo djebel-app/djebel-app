@@ -88,7 +88,11 @@ and never hard-codes content.
 A theme may register its own shortcodes from `functions.php` (see the section below for
 enabling it) for composite blocks the markup can't express statically. Gotcha: a shortcode
 renderer's OUTPUT is never re-scanned for shortcodes — don't emit `[...]` tags from a
-renderer; keep plugin shortcodes literal in the template markup.
+renderer; keep plugin shortcodes literal in the template markup. That holds for text a visitor
+typed too: a form drawn by a shortcode's renderer can show it again, and a `[tag]` in it stays
+text. Nothing else is kept out of the search: the template's own markup, page content a plugin
+sets and whatever is printed while the page content renders are all searched. So a typed value
+is printed from a shortcode's renderer, never from a template or a page-content listener.
 
 ## `functions.php` is OPT-IN — a theme that ships one will fatal without it
 
