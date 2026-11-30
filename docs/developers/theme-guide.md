@@ -94,6 +94,22 @@ text. Nothing else is kept out of the search: the template's own markup, page co
 sets and whatever is printed while the page content renders are all searched. So a typed value
 is printed from a shortcode's renderer, never from a template or a page-content listener.
 
+More about how tags are read:
+
+- A tag is matched by its whole name, so `[gallery_big]` is never rendered by `gallery`.
+- A registered tag written inside another tag's param is rendered, and its output takes its
+  place in the value: `[box title="© [djebel_date_year] Me"]` hands `box` the title with the
+  year in it, whichever of the two shortcodes was registered first. Write the inner tag's name
+  the way it was registered, with underscores. That goes one level deep: a tag inside a tag
+  inside a param is not rendered. What the inner
+  tag printed is only ever a value: it cannot add or change another param of the outer tag,
+  and a `[tag]` in it stays text. So a shortcode's renderer never runs the engine on a param
+  it was handed.
+- Any other bracket in a value ends the tag at its first `]`, `name="items[]"` for one.
+- Tags render in the order their shortcodes were registered, not the order they sit in the
+  template, and a tag renders only when the page holds it. A tag inside a param renders with
+  the tag it sits in.
+
 ## `functions.php` is OPT-IN — a theme that ships one will fatal without it
 
 Core does NOT load a theme's `functions.php` by default. It is loaded only when the site's

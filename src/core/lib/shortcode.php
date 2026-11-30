@@ -7,10 +7,15 @@
  * [dj_app_remote_content url="test.html"]
  */
 class Dj_App_Shortcode {
-    // Opens the text that stands in for '[' inside a rendered shortcode's output while the page
-    // is searched. Random hex follows it on every run, so no text a page holds can match it and
-    // nothing a visitor sends can shape it.
-    const MASKED_BRACKET_PREFIX = 'dj_app_shortcode_masked_bracket_';
+    // What a shortcode's name is written with on a page: letters, digits, '_' and '-'. The name
+    // of a tag is the whole run of these after its bracket, so [gallery_big] is never taken
+    // for [gallery].
+    const NAME_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-';
+
+    // Wraps the number that stands in for a tag written inside another tag's param while that
+    // tag's params are read. A control byte: it is not a space, a quote or '=', so it is read as
+    // part of a value, and no page is written with it.
+    const INNER_TAG_MARK = "\x02";
 
     private $shortcodes = [];
 
@@ -235,89 +240,237 @@ class Dj_App_Shortcode {
         $options_obj = Dj_App_Options::getInstance();
         $process_all_default = Dj_App_Config::cfg('app.core.shortcodes.process_all', false);
         $process_all = $options_obj->isEnabled('app.shortcodes.process_all', $process_all_default);
-        $masked_bracket = '';
 
-        foreach ($shortcodes as $shortcode => $callback) {
-            if (!is_callable($callback)) {
-                trigger_error("Invalid callback for shortcode: [$shortcode]", E_USER_WARNING);
+        // One walk over the page finds its tags. They render after it, in the order their
+        // shortcodes were registered, and the page is then built once from the pieces between
+        // the tags and the outputs. Nothing a tag printed is ever searched, so a tag inside an
+        // output never runs: a form that shows a visitor's typed text again would otherwise
+        // hand that text to the engine, the form's own tag included.
+        // A found tag is kept as two numbers, where it starts and how long it is: a page may
+        // hold very many tags, and a copy of each one's text would cost far more than the page.
+        $tag_starts = [];
+        $tag_lens = [];
+        $tag_nums_by_name = [];
+        $inner_starts_by_tag = [];
+        $inner_lens_by_tag = [];
+        $bracket_pos = $square_pos;
+
+        while ($bracket_pos !== false) {
+            $name_pos = $bracket_pos + 1;
+            $name_len = strspn($content, self::NAME_CHARS, $name_pos);
+            $name = substr($content, $name_pos, $name_len);
+
+            // No name after the bracket, or not a registered one: the bracket stays as written
+            // and the walk goes on after it.
+            if ($name_len == 0 || empty($shortcodes[$name])) {
+                $bracket_pos = strpos($content, '[', $name_pos);
+
                 continue;
             }
 
-            // there could be multiple instances of the same shortcode in the content
-            // we need to keep the strpos in the loop otherwise we'll have incorrect replacements.
-            while (($current_short_code_start_pos = strpos($content, '[' . $shortcode, $square_pos)) !== false) {
-                $current_short_code_closing_pos = strpos($content, ']', $current_short_code_start_pos); // find the closing tag
+            // The tag ends at its first ]. One thing is stepped over: a registered tag written
+            // inside it, [box title="[year]"]. That tag ends at the ] found so far and belongs
+            // to a param's value, so the outer tag ends at a later ]. Any other bracket inside a
+            // tag is left alone and the tag ends at its first ], as it always did. One level
+            // deep: nothing inside the inner tag is looked at, so the search for a tag's end
+            // costs the same however a page is written.
+            $params_pos = $name_pos + $name_len;
+            $closing_pos = strpos($content, ']', $params_pos);
 
-                if ($current_short_code_closing_pos === false) { // none?
+            // No ] is left on the page, so no tag from here on has an end.
+            if ($closing_pos === false) {
+                break;
+            }
+
+            $tag_num = count($tag_starts);
+            $next_bracket_pos = strpos($content, '[', $params_pos);
+
+            while ($next_bracket_pos !== false && $next_bracket_pos < $closing_pos) {
+                $inner_pos = $next_bracket_pos;
+                $inner_name_pos = $inner_pos + 1;
+                $inner_name_len = strspn($content, self::NAME_CHARS, $inner_name_pos);
+                $inner_name = substr($content, $inner_name_pos, $inner_name_len);
+                $after_closing_pos = $closing_pos + 1;
+                $next_bracket_pos = strpos($content, '[', $after_closing_pos);
+                $later_closing_pos = false;
+
+                if ($inner_name_len > 0 && !empty($shortcodes[$inner_name])) {
+                    $later_closing_pos = strpos($content, ']', $after_closing_pos);
+                }
+
+                // Not a registered tag, or no ] after it: the ] found so far ends the tag.
+                if ($later_closing_pos === false) {
                     break;
                 }
 
-                $tag_and_params_str = substr($content, $current_short_code_start_pos, $current_short_code_closing_pos - $current_short_code_start_pos + 1);
+                $inner_starts_by_tag[$tag_num][] = $inner_pos;
+                $inner_lens_by_tag[$tag_num][] = $closing_pos - $inner_pos + 1;
+                $closing_pos = $later_closing_pos;
+            }
 
-                $params_str = '';
+            $tag_nums_by_name[$name][] = $tag_num;
+            $tag_starts[] = $bracket_pos;
+            $tag_lens[] = $closing_pos - $bracket_pos + 1;
+            $bracket_pos = $next_bracket_pos;
+        }
+
+        // Registration order, not page order: a tag may read what an earlier-registered tag's
+        // callback set, wherever the two sit on the page.
+        $tags_cnt = count($tag_starts);
+        $outputs = array_fill(0, $tags_cnt, '');
+        $rendered_tags = [];
+
+        foreach ($shortcodes as $shortcode => $callback) {
+            if (empty($tag_nums_by_name[$shortcode])) {
+                continue;
+            }
+
+            if (!is_callable($callback)) {
+                trigger_error("Invalid callback for shortcode: [$shortcode]", E_USER_WARNING);
+
+                // Its tags stay on the page as written.
+                foreach ($tag_nums_by_name[$shortcode] as $tag_num) {
+                    $outputs[$tag_num] = substr($content, $tag_starts[$tag_num], $tag_lens[$tag_num]);
+                }
+
+                continue;
+            }
+
+            $params_offset = strlen($shortcode) + 1;
+
+            foreach ($tag_nums_by_name[$shortcode] as $tag_num) {
+                $tag_text = substr($content, $tag_starts[$tag_num], $tag_lens[$tag_num]);
+
+                // Same tag and same params produce the same output, so one call covers every
+                // occurrence, unless every occurrence was asked to render on its own.
+                if (!$process_all && array_key_exists($tag_text, $rendered_tags)) {
+                    $outputs[$tag_num] = $rendered_tags[$tag_text];
+
+                    continue;
+                }
+
+                // The params sit between the name and the closing ]. A registered tag written
+                // inside them is taken out before they are read and a stand-in is left in its
+                // place, so nothing the inner tag holds, a quote or a space, is read as the
+                // outer tag's own. A tag whose text holds the mark byte itself gets no stand-ins
+                // and its inner tags stay text: nothing a page wrote is ever taken for one.
                 $params = [];
-                $raw_tag = $tag_and_params_str;
-                $raw_tag = trim($raw_tag, '[]'); // no leading or closing []
+                $inner_texts = [];
+                $has_inner_tags = !empty($inner_starts_by_tag[$tag_num])
+                    && (strpos($tag_text, self::INNER_TAG_MARK) === false);
 
-                if (Dj_App_String_Util::isAlphaNumericExt($raw_tag)) { // skip regex for performance
-                    $tag = $raw_tag;
-                } else if (preg_match('#^([\w\-]+)\h*(.*)#si', $raw_tag, $matches)) {
-                    $tag = $matches[1];
-                    $params_str = $matches[2];
+                if ($has_inner_tags) {
+                    $params_str = '';
+                    $params_copied_pos = $tag_starts[$tag_num] + $params_offset;
+                    $params_end_pos = $tag_starts[$tag_num] + $tag_lens[$tag_num] - 1;
+
+                    foreach ($inner_starts_by_tag[$tag_num] as $inner_num => $inner_start) {
+                        $inner_len = $inner_lens_by_tag[$tag_num][$inner_num];
+                        $inner_texts[] = substr($content, $inner_start, $inner_len);
+                        $params_piece_len = $inner_start - $params_copied_pos;
+                        $params_str .= substr($content, $params_copied_pos, $params_piece_len);
+                        $params_str .= self::INNER_TAG_MARK . $inner_num . self::INNER_TAG_MARK;
+                        $params_copied_pos = $inner_start + $inner_len;
+                    }
+
+                    $params_piece_len = $params_end_pos - $params_copied_pos;
+                    $params_str .= substr($content, $params_copied_pos, $params_piece_len);
                 } else {
-                    break;
+                    $params_str = substr($tag_text, $params_offset, -1);
                 }
 
-                // A param may hold an earlier tag's output: its callback gets the bracket itself.
-                if (!empty($masked_bracket) && (strpos($params_str, $masked_bracket) !== false)) {
-                    $params_str = str_replace($masked_bracket, '[', $params_str);
-                }
+                $params_str = Dj_App_String_Util::trim($params_str);
 
-                // parse params
                 if (!empty($params_str)) {
                     $params = $this->parseShortcodeParams($params_str);
                 }
 
-                // capture the output of the callback
+                // Each inner tag's output takes its stand-in's place in the values. It is the
+                // tag's own text that goes through the engine, never anything a tag printed.
+                // The output goes in once the params are read, so it cannot add or change
+                // another param, and what was put in is never looked at again. An inner tag
+                // renders only when a value holds it: one where a param's name goes names
+                // nothing, and that param is left out.
+                $stand_in_params = empty($inner_texts) ? [] : $params;
+
+                foreach ($stand_in_params as $param_key => $param_val) {
+                    if (strpos($param_key, self::INNER_TAG_MARK) !== false) {
+                        unset($params[$param_key]);
+
+                        continue;
+                    }
+
+                    if (strpos($param_val, self::INNER_TAG_MARK) === false) {
+                        continue;
+                    }
+
+                    // The pieces between the marks take turns: text, a stand-in's number, text.
+                    $val_pieces = explode(self::INNER_TAG_MARK, $param_val);
+
+                    foreach ($val_pieces as $piece_num => $inner_num) {
+                        if ($piece_num % 2 == 0 || !isset($inner_texts[$inner_num])) {
+                            continue;
+                        }
+
+                        $inner_text = $inner_texts[$inner_num];
+
+                        if ($process_all || !array_key_exists($inner_text, $rendered_tags)) {
+                            $rendered_tags[$inner_text] = $this->replaceShortCodes($inner_text);
+                        }
+
+                        $val_pieces[$piece_num] = $rendered_tags[$inner_text];
+                    }
+
+                    $params[$param_key] = implode('', $val_pieces);
+                }
+
+                // The engine's buffer is closed whatever the callback does, a throw included,
+                // and so is every buffer the callback opened above it and left open: an open
+                // one would swallow whatever the page, or its error page, prints next.
+                $buffer_level = ob_get_level();
                 ob_start();
-                $result = call_user_func($callback, $params);
-                $output = ob_get_clean();
+
+                try {
+                    $result = call_user_func($callback, $params);
+                } finally {
+                    $left_open = ob_get_level() - $buffer_level - 1;
+
+                    for ($i = 0; $i < $left_open; $i++) {
+                        ob_end_flush();
+                    }
+
+                    // A callback that closed the engine's buffer itself left nothing to collect,
+                    // and the buffer below it belongs to whoever called the engine.
+                    if (ob_get_level() > $buffer_level) {
+                        $output = ob_get_clean();
+                    } else {
+                        $output = '';
+                    }
+                }
 
                 if (empty($result) && !empty($output)) {
                     $result = $output;
                 }
 
-                // The page is searched again for every tag, and this output is about to be part
-                // of it. Its brackets wait behind a stand-in until the search is over, so a tag
-                // inside it never runs: a form that shows a visitor's typed text again would
-                // otherwise hand that text to this loop, the form's own tag included.
-                if (!empty($result) && (strpos($result, '[') !== false)) {
-                    if (empty($masked_bracket)) {
-                        $random_bytes = random_bytes(8);
-                        $random_hex = bin2hex($random_bytes);
-                        $masked_bracket = self::MASKED_BRACKET_PREFIX . $random_hex . '_';
-                    }
-
-                    $result = str_replace('[', $masked_bracket, $result);
-                }
-
-                if ($process_all) {
-                    // Only the occurrence just found is consumed, so the next pass calls the
-                    // callback again for the next one.
-                    $tag_len = strlen($tag_and_params_str);
-                    $content = substr_replace($content, $result, $current_short_code_start_pos, $tag_len);
-                } else {
-                    // Same tag and same params produce the same output, so one call covers
-                    // every occurrence and the next strpos finds none of them left.
-                    $content = str_replace($tag_and_params_str, $result, $content);
-                }
+                $outputs[$tag_num] = $result;
+                $rendered_tags[$tag_text] = $result;
             }
         }
 
-        // Nothing searches the page from here on, so the brackets the tags printed go back in.
-        if (!empty($masked_bracket)) {
-            $content = str_replace($masked_bracket, '[', $content);
+        // The page is put together once: the pieces between the tags, and each tag's output.
+        $rendered_content = '';
+        $copied_pos = 0;
+
+        foreach ($outputs as $tag_num => $output) {
+            $tag_start = $tag_starts[$tag_num];
+            $piece_len = $tag_start - $copied_pos;
+            $rendered_content .= substr($content, $copied_pos, $piece_len);
+            $rendered_content .= $output;
+            $copied_pos = $tag_start + $tag_lens[$tag_num];
         }
+
+        $content_rest = substr($content, $copied_pos);
+        $content = $rendered_content . $content_rest;
 
         $buff = $content_before_body . $content;
 

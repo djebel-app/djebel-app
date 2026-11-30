@@ -100,22 +100,65 @@ class Dj_App_Shortcode_Test extends TestCase
         return '<script>var first = items[0]; $("a[href^=http]").hide(); var tag = "[test_after_form]";</script>';
     }
 
-    public function renderTestBracket($params = [])
+    /**
+     * Counts its calls and returns nothing, as a callback with no output does.
+     */
+    public function renderTestNothing($params = [])
     {
-        return 'A[B';
+        $this->counter_calls++;
+
+        return null;
     }
 
     /**
-     * Prints how long its `t` param is: what a callback was handed, in a form nothing done to
-     * the page afterwards can change.
+     * Opens a buffer of its own, prints into it and throws before closing it.
      */
-    public function renderTestParamLength($params = [])
+    public function renderTestThrow($params = [])
     {
-        $param_text = empty($params['t']) ? '' : $params['t'];
-        $param_len = strlen($param_text);
-        $output = 'LEN=' . $param_len;
+        ob_start();
+        echo 'PRINTED_BEFORE_THE_THROW';
+
+        throw new Dj_App_Exception('The shortcode callback failed');
+    }
+
+    /**
+     * Prints into a buffer of its own and returns without closing it.
+     */
+    public function renderTestOpenBuffer($params = [])
+    {
+        ob_start();
+        echo 'PRINTED_INTO_ITS_OWN_BUFFER';
+
+        return '';
+    }
+
+    /**
+     * Prints text shaped to close a quoted value and open a param of its own.
+     */
+    public function renderTestInjection($params = [])
+    {
+        return 'x" file="/etc/passwd';
+    }
+
+    /**
+     * Prints the `file` param it was handed, and nothing else.
+     */
+    public function renderTestFileParam($params = [])
+    {
+        $file = empty($params['file']) ? '' : $params['file'];
+        $output = 'FILE=' . $file;
 
         return $output;
+    }
+
+    /**
+     * Closes the engine's buffer itself, as a callback that cleans every open buffer does.
+     */
+    public function renderTestClosesEngineBuffer($params = [])
+    {
+        ob_end_clean();
+
+        return 'CLOSED_THE_ENGINE_BUFFER';
     }
 
     /**
@@ -124,6 +167,15 @@ class Dj_App_Shortcode_Test extends TestCase
     public function throwWarning($errno, $errstr)
     {
         throw new Dj_App_Exception($errstr);
+    }
+
+    /**
+     * A PHP warning is taken as handled, so the code that raised it runs on and a test can check
+     * what it returned.
+     */
+    public function swallowWarning($errno, $errstr)
+    {
+        return true;
     }
 
     /**
@@ -588,15 +640,15 @@ class Dj_App_Shortcode_Test extends TestCase
     }
     
     /**
-     * Test nested shortcode scenarios (though not supported, should handle gracefully)
+     * A tag written as another tag's param hands the outer tag its output: here the inner one is
+     * registered before the outer.
      */
     public function testReplaceShortCodesNested() 
     {
         $html = '<html><body>[test_with_params content="[test_simple]"]</body></html>';
         $result = $this->shortcode->replaceShortCodes($html);
         
-        // Should process the inner shortcode first due to how the algorithm works
-        $this->assertStringContainsString('PARAMS: content=SIMPLE_SHORTCODE_OUTPUT', $result);
+        $this->assertEquals('<html><body>PARAMS: content=SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
     }
     
     /**
@@ -753,31 +805,402 @@ class Dj_App_Shortcode_Test extends TestCase
     }
 
     /**
-     * A param that holds an earlier tag's output hands its callback the bracket itself, never
-     * the text that stood in for it while the page was searched.
+     * Tags written as params hand the outer tag their output when they were registered after it
+     * too, with either quote, and a real tag after the outer one still renders.
      */
-    public function testParamHoldingBracketedOutputReachesItsCallback()
-    {
-        $this->shortcode->addShortcode('test_bracket', [$this, 'renderTestBracket']);
-        $this->shortcode->addShortcode('test_length_after_bracket', [$this, 'renderTestParamLength']);
-
-        $result = $this->shortcode->replaceShortCodes('<html><body>[test_length_after_bracket t="[test_bracket]"]</body></html>');
-
-        $this->assertEquals('<html><body>LEN=3</body></html>', $result, 'the callback must get A[B, three bytes');
-    }
-
-    /**
-     * A tag's output is not searched even when it only repeats a param: a tag written inside the
-     * param of a tag registered before it comes out as text.
-     */
-    public function testTagRepeatedFromAParamStaysText()
+    public function testTagsInsideParamsHandTheirOutputToTheOuterTag()
     {
         $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestSimple']);
 
-        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="[test_after_form]"]</body></html>');
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="[test_after_form]" u=\'[test_simple]\'] and [test_simple]</body></html>');
 
+        $this->assertEquals('<html><body>PARAMS: t=SIMPLE_SHORTCODE_OUTPUT u=SIMPLE_SHORTCODE_OUTPUT and SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * A tag with text beside it in a value is rendered into that value.
+     */
+    public function testTagBesideTextInAValueIsRenderedIntoIt()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="year [test_simple] now"] tail</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=year SIMPLE_SHORTCODE_OUTPUT now tail</body></html>', $result);
+    }
+
+    /**
+     * An inner tag written with no quotes around it, a space inside it, still hands the outer tag
+     * its output and leaves the outer tag's other params alone, whichever was registered first.
+     */
+    public function testInnerTagWithoutQuotesAroundItIsRenderedIntoItsValue()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestWithParams']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_after_form t=[test_with_params fmt=Y] u=2] and [test_with_params t=[test_after_form fmt=Y] u=2]</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=PARAMS: fmt=Y u=2 and PARAMS: t=PARAMS: fmt=Y u=2</body></html>', $result);
+    }
+
+    /**
+     * An inner tag that uses the quote its own value is written in does not end that value:
+     * the outer tag still gets the inner tag's output and its other params.
+     */
+    public function testInnerTagUsingTheOuterValuesQuoteIsRenderedIntoItsValue()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestWithParams']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_after_form t="[test_with_params fmt="Y"]" u="2"] and [test_with_params t="[test_after_form fmt="Y"]" u="2"]</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=PARAMS: fmt=Y u=2 and PARAMS: t=PARAMS: fmt=Y u=2</body></html>', $result);
+    }
+
+    /**
+     * A tag written where a param's name goes names nothing: that param is left out, the tag is
+     * not rendered for it, and the outer tag keeps its other params.
+     */
+    public function testTagWhereAParamNameGoesIsLeftOut()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params [test_counter]=5 t="[test_simple]"]</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+        $this->assertEquals(0, $this->counter_calls, 'a tag that names a param is not rendered');
+    }
+
+    /**
+     * What an inner tag prints goes into its own param's value and nowhere else: it cannot add a
+     * param to the outer tag or change another one.
+     */
+    public function testInnerTagOutputCannotChangeTheOuterTagsOtherParams()
+    {
+        $this->shortcode->addShortcode('test_injection', [$this, 'renderTestInjection']);
+        $this->shortcode->addShortcode('test_file_param', [$this, 'renderTestFileParam']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_file_param file="safe.txt" t="[test_injection]"]</body></html>');
+
+        $this->assertEquals('<html><body>FILE=safe.txt</body></html>', $result);
+    }
+
+    /**
+     * Text a visitor typed, shown again by a tag that sits inside a param, reaches the outer tag
+     * as text: a tag in it is not run.
+     */
+    public function testTypedTextFromAnInnerTagIsNotRun()
+    {
+        $render_params = [
+            'typed_text' => '[test_simple]',
+            'html' => '<html><body>[test_with_params t="[test_form]"]</body></html>',
+        ];
+
+        $result = $this->renderWithTypedText($render_params);
+
+        $this->assertEquals('<html><body>PARAMS: t=<textarea>[test_simple]</textarea></body></html>', $result);
+    }
+
+    /**
+     * Equal tags share one render wherever they sit: inside two different tags' params and on
+     * their own.
+     */
+    public function testEqualInnerTagsShareOneRender()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params a="[test_counter]"] [test_with_params b="[test_counter]"] [test_counter]</body></html>');
+
+        $this->assertEquals(1, $this->counter_calls, 'equal tags share one render');
+        $this->assertEquals('<html><body>PARAMS: a=CALL_1 PARAMS: b=CALL_1 CALL_1</body></html>', $result);
+    }
+
+    /**
+     * With every occurrence rendered on its own, equal inner tags each get their own render too.
+     */
+    public function testInnerTagsRenderPerOccurrenceWithProcessAll()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+        $saved_data = $options_obj->toArray();
+
+        try {
+            $data = $saved_data;
+            $data['app']['shortcodes']['process_all'] = 1;
+            $options_obj->setData($data);
+
+            $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params a="[test_counter]"] [test_with_params b="[test_counter]"] [test_counter]</body></html>');
+        } finally {
+            $options_obj->setData($saved_data);
+        }
+
+        $this->assertEquals('<html><body>PARAMS: a=CALL_1 PARAMS: b=CALL_2 CALL_3</body></html>', $result);
+    }
+
+    /**
+     * Tags in params go one level deep: the tag inside the outer tag is rendered, the tag inside
+     * that one reaches it as text.
+     */
+    public function testTagTwoLevelsDeepInAParamIsNotRendered()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="[test_with_params u=\'[test_simple]\']"]</body></html>');
+
+        $this->assertStringStartsWith('<html><body>PARAMS: t=PARAMS: u=[test_simple', $result);
         $this->assertStringNotContainsString('SIMPLE_SHORTCODE_OUTPUT', $result);
-        $this->assertStringContainsString('PARAMS: t=[test_after_form', $result);
+    }
+
+    /**
+     * A page that itself holds the byte the engine marks its stand-ins with gets none in that
+     * tag: the bytes reach the callback as written and no tag's output lands where they sit.
+     */
+    public function testMarkByteWrittenOnAPageIsNeverTakenForAnInnerTag()
+    {
+        $result = $this->shortcode->replaceShortCodes("<html><body>[test_with_params a=\"\x020\x02\" b=\"[test_simple]\"]</body></html>");
+
+        $this->assertEquals("<html><body>PARAMS: a=\x020\x02 b=[test_simple]</body></html>", $result);
+    }
+
+    /**
+     * A lone [ inside a value takes nothing after the tag into it, a lone ] later on the page
+     * included: the tag ends at its first ], and the tags after it still render.
+     */
+    public function testLoneBracketInsideAValueTakesNoPageTextIntoTheTag()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="see [1" x="2"] <p>one</p> <p>two [test_simple]</p> footer ] end</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=see [1 x=2 <p>one</p> <p>two SIMPLE_SHORTCODE_OUTPUT</p> footer ] end</body></html>', $result);
+    }
+
+    /**
+     * A bracket with no name after it is never a tag, even when a shortcode was registered under
+     * a name that formats to nothing.
+     */
+    public function testBracketWithNoNameIsNeverATag()
+    {
+        $this->shortcode->addShortcode('---', [$this, 'renderTestSimple']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[] k[ 0 ] ["q"] [test_simple]</body></html>');
+
+        $this->assertEquals('<html><body>[] k[ 0 ] ["q"] SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * Inside a tag too: with a shortcode registered under a name that formats to nothing, empty
+     * brackets in a value are not stepped over as a tag, and the outer tag ends at its first ].
+     */
+    public function testBracketWithNoNameInsideATagIsNeverAnInnerTag()
+    {
+        $this->shortcode->addShortcode('---', [$this, 'renderTestSimple']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="[]"] tail</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=["] tail</body></html>', $result);
+    }
+
+    /**
+     * A digit written right before an inner tag stays the digit it is: only the engine's own
+     * stand-ins are swapped for an output.
+     */
+    public function testDigitBesideAnInnerTagStaysAsWritten()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="0[test_simple]"]</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: t=0SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * The tags of a registered callback that cannot be called stay on the page as written, and
+     * the other tags still render.
+     */
+    public function testTagOfAnUncallableCallbackStaysAsWritten()
+    {
+        $shortcodes = $this->shortcode->getShortcodes();
+        $shortcodes['test_broken'] = 'dj_app_shortcode_test_no_such_function';
+        $this->shortcode->setShortcodes($shortcodes);
+
+        try {
+            set_error_handler([$this, 'swallowWarning']);
+            $result = $this->shortcode->replaceShortCodes('<html><body>[test_broken a="1"] [test_simple]</body></html>');
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertEquals('<html><body>[test_broken a="1"] SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * That callback is also reported, once its tag is on the page.
+     */
+    public function testUncallableCallbackOnThePageRaisesAWarning()
+    {
+        $shortcodes = $this->shortcode->getShortcodes();
+        $shortcodes['test_broken'] = 'dj_app_shortcode_test_no_such_function';
+        $this->shortcode->setShortcodes($shortcodes);
+        $this->expectException(Dj_App_Exception::class);
+        $this->expectExceptionMessage('Invalid callback');
+
+        try {
+            set_error_handler([$this, 'throwWarning']);
+            $this->shortcode->replaceShortCodes('<html><body>[test_broken]</body></html>');
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
+     * Quotes play no part in where a tag ends: a quote left open ends at the tag's first ] and
+     * takes none of the page after it into the tag, however many quotes that page holds.
+     */
+    public function testQuoteLeftOpenTakesNoPageTextIntoTheTag()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body><p>[test_with_params title="abc]</p><p class="x">text [test_simple]</p></body></html>');
+
+        $this->assertEquals('<html><body><p>PARAMS: title=abc</p><p class="x">text SIMPLE_SHORTCODE_OUTPUT</p></body></html>', $result);
+    }
+
+    /**
+     * An apostrophe in a value, and another in the text after the tag, are plain text: the tag
+     * still ends at its own ].
+     */
+    public function testApostropheInsideAValueIsPlainText()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params name=Bob\'s] and it\'s [test_simple]</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: name=Bob\'s and it\'s SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * With no ] left on the page nothing from there on is a tag, and the text stays as written.
+     */
+    public function testNoClosingBracketLeftLeavesTheTextAsWritten()
+    {
+        $html = '<html><body>[test_simple] then [test_with_params a="1" and [test_simple</body></html>';
+        $result = $this->shortcode->replaceShortCodes($html);
+
+        $this->assertEquals('<html><body>SIMPLE_SHORTCODE_OUTPUT then [test_with_params a="1" and [test_simple</body></html>', $result);
+    }
+
+    /**
+     * Tags render in the order their shortcodes were registered, wherever they sit on the page:
+     * a tag may read what an earlier-registered tag's callback set.
+     */
+    public function testTagsRenderInRegistrationOrder()
+    {
+        $this->shortcode->addShortcode('test_later_counter', [$this, 'renderTestCounter']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_later_counter] [test_counter]</body></html>');
+
+        $this->assertEquals('<html><body>CALL_2 CALL_1</body></html>', $result);
+    }
+
+    /**
+     * A tag is rendered by the shortcode of its whole name: a shorter name registered first must
+     * not take a longer tag that starts with it.
+     */
+    public function testLongerNameIsNotRenderedByAShorterOne()
+    {
+        $this->shortcode->addShortcode('test_simple_extra', [$this, 'renderTestWithParams']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_simple_extra a="1"] [test_simple]</body></html>');
+
+        $this->assertEquals('<html><body>PARAMS: a=1 SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * The same with the longer name registered first.
+     */
+    public function testShorterNameRegisteredAfterALongerOne()
+    {
+        $this->shortcode->addShortcode('test_wide_box', [$this, 'renderTestWithParams']);
+        $this->shortcode->addShortcode('test_wide', [$this, 'renderTestSimple']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_wide] [test_wide_box a="1"]</body></html>');
+
+        $this->assertEquals('<html><body>SIMPLE_SHORTCODE_OUTPUT PARAMS: a=1</body></html>', $result);
+    }
+
+    /**
+     * A name that only starts with a registered one is nobody's tag and stays as written.
+     */
+    public function testUnregisteredLongerNameStaysAsWritten()
+    {
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_simple_unknown x="1"] [test_simple]</body></html>');
+
+        $this->assertEquals('<html><body>[test_simple_unknown x="1"] SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * Equal tags share one render even when the callback returns nothing.
+     */
+    public function testCallbackWithNoOutputRendersOnce()
+    {
+        $this->shortcode->addShortcode('test_nothing', [$this, 'renderTestNothing']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_nothing]a[test_nothing]b</body></html>');
+
+        $this->assertEquals(1, $this->counter_calls, 'equal tags share one render');
+        $this->assertEquals('<html><body>ab</body></html>', $result);
+    }
+
+    /**
+     * A callback that throws leaves no output buffer open behind it, neither the engine's nor
+     * one it opened itself: an open one would swallow whatever the error page prints next.
+     */
+    public function testThrowingCallbackLeavesNoBufferOpen()
+    {
+        $this->shortcode->addShortcode('test_throw', [$this, 'renderTestThrow']);
+        $this->expectException(Dj_App_Exception::class);
+        $level_before = ob_get_level();
+
+        try {
+            $this->shortcode->replaceShortCodes('<html><body>[test_throw]</body></html>');
+        } finally {
+            $level_after = ob_get_level();
+
+            // A buffer left open would fail every later test too, so it is closed before the check.
+            for ($level = $level_after; $level > $level_before; $level--) {
+                ob_end_clean();
+            }
+
+            $this->assertEquals($level_before, $level_after, 'an output buffer was left open');
+        }
+    }
+
+    /**
+     * A callback that returns with a buffer of its own still open loses nothing it printed, and
+     * no buffer stays open behind it.
+     */
+    public function testCallbackThatLeavesItsBufferOpenStillPrints()
+    {
+        $this->shortcode->addShortcode('test_open_buffer', [$this, 'renderTestOpenBuffer']);
+        $level_before = ob_get_level();
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_open_buffer]</body></html>');
+        $level_after = ob_get_level();
+
+        // A buffer left open would fail every later test too, so it is closed before the check.
+        for ($level = $level_after; $level > $level_before; $level--) {
+            ob_end_clean();
+        }
+
+        $this->assertEquals($level_before, $level_after, 'an output buffer was left open');
+        $this->assertEquals('<html><body>PRINTED_INTO_ITS_OWN_BUFFER</body></html>', $result);
+    }
+
+    /**
+     * A callback that closes the engine's buffer itself costs the engine's caller nothing: the
+     * buffer below belongs to that caller, and what it holds is not the tag's output.
+     */
+    public function testCallbackThatClosesTheEngineBufferLeavesTheCallersBufferAlone()
+    {
+        $this->shortcode->addShortcode('test_close_buffer', [$this, 'renderTestClosesEngineBuffer']);
+
+        ob_start();
+        echo 'CALLER_TEXT';
+        $level_before = ob_get_level();
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_close_buffer]</body></html>');
+        $level_after = ob_get_level();
+        $caller_text = '';
+
+        if ($level_after == $level_before) {
+            $caller_text = ob_get_clean();
+        }
+
+        $this->assertEquals($level_before, $level_after, "the engine closed its caller's buffer");
+        $this->assertEquals('CALLER_TEXT', $caller_text);
+        $this->assertEquals('<html><body>CLOSED_THE_ENGINE_BUFFER</body></html>', $result);
     }
 
     /**
