@@ -356,7 +356,7 @@ BUFF_EOF;
         $this->assertTrue(Dj_App_Util::isDisabled('NO'));        // uppercase 'no'
         $this->assertTrue(Dj_App_Util::isDisabled('No'));        // mixed case 'no'
 
-        // Test empty values - should return true
+        // Test empty values - should return false: an empty value says nothing
         $this->assertFalse(Dj_App_Util::isDisabled('')); // empty string should NOT be disabled. Need specific value
         $this->assertFalse(Dj_App_Util::isDisabled(null));
         $this->assertFalse(Dj_App_Util::isDisabled([])); // array is not scalar, should be NOT disabled
