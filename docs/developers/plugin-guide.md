@@ -181,6 +181,26 @@ With no theme, a plugin that has to answer first, a limiter refusing a request s
 `Dj_App_Request::json()`, which sends the Result and exits. A crash in headless prints no box; it
 is logged with its ref.
 
+### After the response: how the request went
+
+Every request, a page, a JSON answer or a headless one, keeps one Result for its outcome, a
+success until something marks it: `$req_obj->getResult()` on `Dj_App_Request`. A failure the
+response code does not carry, such as a refused sign-in shown as a page, is marked on it
+(`$res_obj->status(false)`); `json()` copies its answer's status in. A listener added with
+`Dj_App_Hooks::addShutdownAction()` runs once the client has the response and gets `$ctx`:
+`res_obj`, that Result, false once the response carries an error code, and `http_code`. A listener
+may add its own fields to the Result for the listeners after it.
+
+```php
+Dj_App_Hooks::addShutdownAction([$obj, 'countRequest']);
+
+public function countRequest($ctx = [])
+{
+    $is_success = $ctx['res_obj']->isSuccess();
+    // ...
+}
+```
+
 ## Reading config
 
 Plugin settings come from `app.ini` via the Options class, keyed by the Tier 2 option slug:

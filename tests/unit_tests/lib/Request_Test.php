@@ -1397,6 +1397,52 @@ class Dj_App_Request_Test extends TestCase
     }
 
     /**
+     * Pins one Result per request, a success until something marks it, so every part of a request
+     * marks the same object. It is put back afterwards, since the request object lives for the run.
+     */
+    public function testGetResultIsOnePerRequest()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $first_res_obj = $req_obj->getResult();
+        $second_res_obj = $req_obj->getResult();
+
+        $this->assertSame($first_res_obj, $second_res_obj);
+        $this->assertTrue($first_res_obj->status());
+    }
+
+    /**
+     * Pins json() copying its answer's status into the request's Result, so a JSON failure sent
+     * with a 200 still reads as a failure at the end of the request.
+     */
+    public function testJsonCopiesItsStatusIntoTheResult()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $response_res_obj = $req_obj->getResult();
+
+        Dj_App_Hooks::addAction('app.exit', ['Dj_App_Request_Test', 'interceptAppExit']);
+        ob_start();
+
+        $exit_msg = '';
+
+        try {
+            $answer_res_obj = new Dj_App_Result();
+            $answer_res_obj->status(false);
+            $req_obj->json($answer_res_obj);
+        } catch (Exception $e) {
+            $exit_msg = $e->getMessage();
+        } finally {
+            ob_end_clean();
+            $json_status = $response_res_obj->status();
+            $response_res_obj->status(true);
+            $exit_listener_removed = Dj_App_Hooks::removeAction('app.exit', ['Dj_App_Request_Test', 'interceptAppExit']);
+        }
+
+        $this->assertEquals('dj_app_exit_intercepted', $exit_msg);
+        $this->assertNotEmpty($exit_listener_removed);
+        $this->assertFalse($json_status, 'the answer\'s status false reached the request\'s Result');
+    }
+
+    /**
      * data is always an object on the wire: a client that reads it as a map must not get []
      * just because there was nothing to put in it.
      */
@@ -1408,15 +1454,18 @@ class Dj_App_Request_Test extends TestCase
         $buff = '';
         $exit_msg = '';
 
+        $req_obj = Dj_App_Request::getInstance();
+        $response_res_obj = $req_obj->getResult();
+
         try {
             $res_obj = new Dj_App_Result();
 
-            $req_obj = Dj_App_Request::getInstance();
             $req_obj->json($res_obj);
         } catch (Exception $e) {
             $exit_msg = $e->getMessage();
         } finally {
             $buff = ob_get_clean();
+            $response_res_obj->status(true);
             $exit_listener_removed = Dj_App_Hooks::removeAction('app.exit', ['Dj_App_Request_Test', 'interceptAppExit']);
         }
 

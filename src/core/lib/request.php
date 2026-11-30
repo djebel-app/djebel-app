@@ -1264,6 +1264,9 @@ CLEAR_AND_REDIRECT_HTML;
 
         $struct['status'] = !empty($struct['status']); // force bool
 
+        $response_res_obj = $this->getResult();
+        $response_res_obj->status($struct['status']);
+
         if (empty($struct['code'])) {
             unset($struct['code']);
         }
@@ -1976,6 +1979,28 @@ CLEAR_AND_REDIRECT_HTML;
     {
         $status_code = $this->response_status_code;
         return $status_code;
+    }
+
+    private $response_res_obj = null;
+
+    /**
+     * How the request went, one Result per request, a success until something marks it otherwise.
+     * A failure the response code does not carry, such as a refused sign-in shown as a page or a
+     * JSON answer with status false, is marked here; json() copies its Result's status in. The
+     * shutdown phase hands it to the app/shutdown listeners, which may add their own fields.
+     * Dj_App_Request::getInstance()->getResult();
+     * @return Dj_App_Result
+     */
+    public function getResult()
+    {
+        if (is_null($this->response_res_obj)) {
+            $this->response_res_obj = new Dj_App_Result();
+            $this->response_res_obj->status(true);
+        }
+
+        $response_res_obj = $this->response_res_obj;
+
+        return $response_res_obj;
     }
 
     /**
