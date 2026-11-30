@@ -499,6 +499,8 @@ class Dj_App_Hooks {
      *
      * Runs unconditionally at the end with no triggering doAction(), unlike
      * addDeferredAction() (which defers a specific hook's per-firing handling). No closures.
+     * The listener gets $ctx: res_obj, the request's Result (Dj_App_Request::getResult(), false
+     * once the response carries an error code), and http_code.
      *
      * Usage:
      *   Dj_App_Hooks::addShutdownAction([$this, 'processDelFiles'], 50);
@@ -1238,7 +1240,31 @@ class Dj_App_Hooks {
             }
         }
 
-        Dj_App_Hooks::doAction('app/shutdown');
+        // The listeners learn how the request went: the request's Result, false once the response
+        // carries an error code, and that code. Built only when a listener is there to read it.
+        $shutdown_ctx = [];
+
+        if (Dj_App_Hooks::hasAction('app/shutdown')) {
+            $req_obj = Dj_App_Request::getInstance();
+            $response_res_obj = $req_obj->getResult();
+            $http_code = (int) http_response_code();
+
+            // A command line sends no HTTP status, so the code the request recorded stands in.
+            if (empty($http_code)) {
+                $http_code = $req_obj->getResponseCode();
+            }
+
+            if ($http_code >= 400) {
+                $response_res_obj->status(false);
+            }
+
+            $shutdown_ctx = [
+                'res_obj' => $response_res_obj,
+                'http_code' => $http_code,
+            ];
+        }
+
+        Dj_App_Hooks::doAction('app/shutdown', $shutdown_ctx);
 
         // Drain the listeners so a second runShutdownHooks() call is a no-op.
         unset(Dj_App_Hooks::$actions['app/shutdown']);

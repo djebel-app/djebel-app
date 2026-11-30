@@ -29,10 +29,10 @@ if (Dj_App_Env::isCli()) {
 }
 
 $app_conf_dir = Dj_App_Util::getCoreConfDir();
-$config_env_file = Dj_App_Config::cfg('env_file', $app_conf_dir . '/.env');
+$config_env_file = Dj_App_Config::cfg('app.env_file', $app_conf_dir . '/.env');
 
 // Env specific conf? One file per env: .env_<env> fully replaces .env when it exists.
-$app_env = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV,APP_ENV');
+$app_env = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV');
 
 if (!empty($app_env)) {
     $app_env_fmt = Dj_App_String_Util::formatStringId($app_env);
@@ -80,15 +80,13 @@ if ($app_load_options) {
     Dj_App_Hooks::doAction( 'app.core.options.loaded' );
 }
 
-// Lib loading — two independent options (env/const default via cfg; filter override).
+// Lib loading — two independent options, each a variable, a constant or the [app] line below,
+// and a filter of the key's name.
 //   [app] load_lib_loader — require the loader class (Dj_App_Lib) so on-demand loadLib() calls work.
 //   [app] load_libs        — also eager-load at bootstrap by handing its value to loadLib().
 // Either one requires the loader; both default off.
-$load_lib_loader = $options_obj->get('app.load_lib_loader', Dj_App_Config::cfg('app.core.load_lib_loader'));
-$load_lib_loader = Dj_App_Hooks::applyFilter('app.core.load_lib_loader', $load_lib_loader);
-
-$load_libs = $options_obj->get('app.load_libs', Dj_App_Config::cfg('app.core.load_libs'));
-$load_libs = Dj_App_Hooks::applyFilter('app.core.load_libs', $load_libs);
+$load_lib_loader = Dj_App_Config::cfg('app.core.load_lib_loader');
+$load_libs = Dj_App_Config::cfg('app.core.load_libs');
 
 $loader_enabled = Dj_App_Util::isEnabled($load_lib_loader);
 $eager_load_libs = !empty($load_libs) && !Dj_App_Util::isDisabled($load_libs);
@@ -101,9 +99,15 @@ if ($eager_load_libs) {
     Dj_App_Lib::loadLib($load_libs);
 }
 
-// should we run?
+// should we run? Run off wins, so headless is read only when run is on. Both are on/off words: an
+// unset run comes back as the bool true and needs no parse, and an empty one stays off.
 $run_app = Dj_App_Config::cfg('app.core.run', true);
-$headless = Dj_App_Config::cfg('app.core.headless', false);
+$run_app = $run_app === true || (!empty($run_app) && !Dj_App_Util::isDisabled($run_app));
+$headless = false;
+
+if ($run_app) {
+    $headless = Dj_App_Env::isHeadless();
+}
 
 // @todo should this be a plugin or a core feature?
 $app_load_shortcodes = Dj_App_Config::cfg('app.core.shortcodes.load', true);
@@ -117,10 +121,10 @@ if ($app_load_shortcodes) {
 
 // Assets exist to reach a rendered page, so the default follows whether there will BE one — a
 // consumer that loads the framework as a library never renders and should not pay for a queue
-// nothing reads. A suite runs headless by design and still has to exercise them, so it is the
-// one headless caller that loads them — and that check comes second, so an ordinary request
-// settles on two memory reads and never calls it. Either way `app.core.assets.load` overrides.
-$app_load_assets_default = (!empty($run_app) && empty($headless)) || Dj_App_Env::isInRunningUnitTests();
+// nothing reads. A unit-test run is the one caller without a page that loads them, since its
+// tests exercise them — and that check comes second, so an ordinary request settles on two
+// memory reads and never calls it. Either way `app.core.assets.load` overrides.
+$app_load_assets_default = ($run_app && !$headless) || Dj_App_Env::isInRunningUnitTests();
 $app_load_assets = Dj_App_Config::cfg('app.core.assets.load', $app_load_assets_default);
 
 if ($app_load_assets) {
@@ -131,9 +135,8 @@ if ($app_load_assets) {
 }
 
 // we return after the shortcodes are loaded as there could be plugins that rely on it.
-// In headless mode the shutdown phase is still handled by the shutdown function
-// registered above (Dj_App_Hooks::runShutdownHooks) — no explicit drain needed here.
-if (empty($run_app) || $headless) {
+// No drain here: the shutdown functions registered above still run after this return.
+if (!$run_app) {
     return;
 }
 
@@ -142,8 +145,9 @@ $boostrap_obj->installHooks();
 
 $req_obj = Dj_App_Request::getInstance();
 
-// if we're called about .css, .js that means it's missing but we don't need to handle them
-$app_process_missing_files = Dj_App_Config::cfg('app.core.process_missing_static_files', false);
+// if we're called about .css, .js that means it's missing but we don't need to handle them.
+// Headless serves no page and its URL is the caller's: an API route may end in .jpg.
+$app_process_missing_files = empty($headless) ? Dj_App_Config::cfg('app.core.process_missing_static_files', false) : true;
 
 if (!Dj_App_Util::isEnabled($app_process_missing_files)) {
     // Early 404 check for static assets (images, CSS, JS) to avoid unnecessary processing
@@ -166,12 +170,23 @@ if (!Dj_App_Util::isEnabled($app_process_missing_files)) {
     }
 }
 
+// Decided once for every plugin folder below, not once per plugin.
+$switched_off_plugins = Dj_App_Plugins::getSwitchedOffPlugins();
+
 // Loading system plugins
 $sys_plugins_dir = Dj_App_Plugins::getSysPluginsDir();
 
 if (!empty($sys_plugins_dir) && is_dir($sys_plugins_dir)) {
     Dj_App_Hooks::doAction( 'app.core.system_plugins.pre_load' );
-    Dj_App_Plugins::loadPlugins(['dir' => $sys_plugins_dir, 'is_system' => true]);
+
+    $sys_load_params = [
+        'dir' => $sys_plugins_dir,
+        'is_system' => true,
+        'is_headless' => $headless,
+        'switched_off_plugins' => $switched_off_plugins,
+    ];
+
+    $plugin_load_res_obj = Dj_App_Plugins::loadPlugins($sys_load_params);
     Dj_App_Hooks::doAction( 'app.core.system_plugins.loaded' );
 }
 
@@ -210,10 +225,24 @@ if (!empty($plugin_dirs)) {
     Dj_App_Hooks::doAction( 'app.core.plugins.before_load_plugins', $ctx );
 
     foreach ($plugin_dirs as $plugin_dir) {
-        $plugin_load_res_obj = Dj_App_Plugins::loadPlugins(['dir' => $plugin_dir]);
+        $load_params = [
+            'dir' => $plugin_dir,
+            'is_headless' => $headless,
+            'switched_off_plugins' => $switched_off_plugins,
+        ];
+
+        $plugin_load_res_obj = Dj_App_Plugins::loadPlugins($load_params);
     }
 
     Dj_App_Hooks::doAction( 'app.core.plugins.loaded', $ctx );
+}
+
+// Headless serves no page, so it returns here, before the buffer, the theme and any output.
+if ($headless) {
+    Dj_App_Hooks::doAction( 'app.core.init' );
+    Dj_App_Hooks::doAction( 'app.core.headless.init' );
+
+    return;
 }
 
 try {
@@ -279,8 +308,11 @@ try {
 
         $req_obj->setContent($content);
     }
-} finally {
+
+    // Here, not in the finally: the finally also runs on an exception, where this send would go
+    // out empty with a 200 ahead of the error page.
     $req_obj->outputContent();
+} finally {
     $exec_time = Dj_App_Util::microtime( 'dj_app_timer' ); // move this to shutdown
 }
 
@@ -293,39 +325,90 @@ class Dj_App_Config {
     const APP_LIB_DIR = 'lib_dir';
 
     /**
-     * Gets/sets cfg/env vars. If the original value is not found we'll set the fallback.
+     * The characters of a key cfg() names without its regexes: letters, digits, `_` and `.`.
+     */
+    const KEY_NAME_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.';
+
+    /**
+     * Reads a config value from the environment or a constant, else $fallback_val. For
+     * app.core.foo it tries the env var app.core.foo, then DJEBEL_APP_CORE_FOO from the env, then
+     * the constant DJEBEL_APP_CORE_FOO. Every djebel name starts with DJEBEL_APP_: db_prefix is
+     * read as DJEBEL_APP_DB_PREFIX, and a key given as DJEBEL_APP_FOO is not prefixed again. Only a
+     * key outside djebel's names, such as api.dev_url, then falls back to its bare name,
+     * API_DEV_URL, from the env, then as a constant. A key under app. that none of those set is
+     * then read from the site's options, once they are loaded, under its name without core.:
+     * app.core.foo reads [app] foo, and app.foo reads [app] foo too.
+     * The value it settles on passes through replaceSystemVars() and the
+     * app.core.cfg filter, and is kept in the env var app.core.foo for the next call, unless it came
+     * from the site's options.
      * There could be serialized env values, but we'll not handle that here.
-     * Dj_App_Config::cfg();
+     * Dj_App_Config::cfg('app.core.foo', $fallback_val);
      * @param string $key
-     * @param mixed $val
-     * @param array $attribs
+     * @param mixed $fallback_val
+     * @param array $attribs override: 1 puts $fallback_val in place of a value found in the env,
+     *              and an empty $fallback_val removes the kept one
      * @return string
      */
     public static function cfg($key, $fallback_val = '', $attribs = [])
     {
-        try {
-            $key_fmt = $key;
-            $key_fmt = preg_replace('#[^\w]+#si', '_', $key_fmt);
+        $key_len = strlen($key);
+        $key_fmt = str_replace('.', '_', $key);
+
+        // A key of letters, digits, `_` and `.` is named by its dots turned into `_`, uppercased:
+        // app.core.foo is APP_CORE_FOO. The regexes cost about twice that, so they are left for a key
+        // with other characters, and for one whose separators they would collapse or trim: two side
+        // by side or one at either end. a.b_c goes the short way; a..b, a._b and _a do not.
+        $needs_regexes = ($key_len == 0)
+            || (strspn($key, Dj_App_Config::KEY_NAME_CHARS) != $key_len)
+            || (strpos($key_fmt, '__') !== false)
+            || ($key_fmt[0] == '_')
+            || ($key_fmt[$key_len - 1] == '_');
+
+        if ($needs_regexes) {
+            $key_fmt = preg_replace('#[^\w]+#si', '_', $key);
             $key_fmt = preg_replace('#\_+#si', '_', $key_fmt);
-            $key_fmt = strtoupper($key_fmt);
             $key_fmt = trim($key_fmt, '_');
+        }
 
-            if (empty($key_fmt)) {
-                return $fallback_val;
-            }
+        $key_fmt = strtoupper($key_fmt);
 
-            $app_key_fmt = 'DJEBEL_' . $key_fmt;
+        // Outside the try: a return from inside it ran the finally on a $val never set.
+        if (empty($key_fmt)) {
+            return $fallback_val;
+        }
 
-            // First try with original key
+        try {
+            $is_kept = true;
+
+            // The key as given holds what an earlier call kept, so a repeated read stops here.
             $val = getenv($key);
+            $kept_val = $val;
 
             if ($val === false) {
-                // Try formatted key if original wasn't found
-                $val = getenv($key_fmt);
+                // Every djebel name starts with DJEBEL_APP_: a key under app. gets only the DJEBEL_,
+                // any other key gets both parts, and a key that has the whole prefix keeps it as it is.
+                // Only a key outside djebel's names may fall back to its bare name: a bare APP_ name
+                // is one other software on the same server sets for itself.
+                if (strncmp($key_fmt, 'APP_', 4) == 0) {
+                    $app_key_fmt = 'DJEBEL_' . $key_fmt;
+                    $can_read_bare_name = false;
+                } elseif (strncmp($key_fmt, 'DJEBEL_APP_', 11) == 0) {
+                    $app_key_fmt = $key_fmt;
+                    $can_read_bare_name = false;
+                } else {
+                    $app_key_fmt = 'DJEBEL_APP_' . $key_fmt;
+                    $can_read_bare_name = true;
+                }
 
-                if ($val === false) {
-                    // Try app-prefixed key if formatted wasn't found
-                    $val = getenv($app_key_fmt);
+                $val = getenv($app_key_fmt);
+            }
+
+            if ($val === false) {
+                $is_app_const = defined($app_key_fmt);
+
+                // A DJEBEL_APP_ constant outranks the bare name in the env.
+                if ($can_read_bare_name && !$is_app_const) {
+                    $val = getenv($key_fmt);
                 }
             }
 
@@ -333,34 +416,67 @@ class Dj_App_Config {
             // - $val === false means the env var wasn't found in any form
             // - $val === '' means it exists but is empty
             // - otherwise it has the actual value (including '0')
+            // No return in here: a value returned from the try is not the one the finally
+            // filters, so the first read of an env value skipped the filter.
             if ($val !== false) { // was found in the env
                 if (!empty($attribs['override'])) {
                     $val = $fallback_val;
                 }
-                return $val;
-            }
+            } else {
+                if ($is_app_const) {
+                    $val = constant($app_key_fmt);
+                } elseif ($can_read_bare_name && defined($key_fmt)) {
+                    $val = constant($key_fmt);
+                }
 
-            if (defined($key_fmt)) { // check const
-                $val = constant($key_fmt);
-            }
+                // Asked only after the options loaded: the keys read before that are the ones that
+                // locate the site's options, and calling getInstance() any earlier would load them.
+                if ((strlen($val) == 0)
+                    && (strncmp($key, 'app.', 4) == 0)
+                    && class_exists('Dj_App_Hooks')
+                    && Dj_App_Hooks::hasRun('app.core.options.loaded')) {
+                    if (strncmp($key, 'app.core.', 9) == 0) {
+                        $options_key = substr($key, 9);
+                        $options_key = 'app.' . $options_key;
+                    } else {
+                        $options_key = $key;
+                    }
 
-            if (strlen($val) == 0 && defined($app_key_fmt)) { // check app const
-                $val = constant($app_key_fmt);
-            }
+                    $options_obj = Dj_App_Options::getInstance();
+                    $options_val = $options_obj->get($options_key);
 
-            if (strlen($val) == 0) {
-                $val = $fallback_val;
+                    // A key that names a whole section comes back as an array, which is no setting.
+                    // A value from the options is not kept: they can change after this read, through
+                    // setData() or an option filter that answers per context, and get() asks them again.
+                    if (is_scalar($options_val) && (strlen($options_val) > 0)) {
+                        $val = $options_val;
+                        $is_kept = false;
+                    }
+                }
+
+                if (strlen($val) == 0) {
+                    $val = $fallback_val;
+                }
             }
         } finally {
             $val = Dj_App_Config::replaceSystemVars($val);
 
             if (class_exists('Dj_App_Hooks')) { // maybe too early
-                $val = Dj_App_Hooks::applyFilter( 'app.core.cfg', $val, [ 'key' => $key_fmt ] );
+                $cfg_ctx = [ 'key' => $key_fmt, ];
+                $val = Dj_App_Hooks::applyFilter( 'app.core.cfg', $val, $cfg_ctx );
+
+                // Then a filter named after the key itself, so a caller needs no filter line of its
+                // own: cfg('app.core.load_libs') is filtered as app.core.load_libs.
+                $val = Dj_App_Hooks::applyFilter( $key, $val, $cfg_ctx );
             }
 
             // We need to set this always so the consts are defined between requests
             if (!empty($val)) {
-                putenv($key . '=' . $val);
+                // A value the env already holds is not put back: putenv() costs about seven getenv()
+                // calls. Strict, as the env holds strings and loosely '10' == '1e1'.
+                if ($is_kept && ($val !== $kept_val)) {
+                    putenv($key . '=' . $val);
+                }
             } elseif (!empty($attribs['override'])) {
                 putenv($key); // rm env
             }
@@ -583,14 +699,15 @@ class Dj_App_Bootstrap {
 
     /**
      * The 500 page shared by every request-ending failure. Drains partial output first so
-     * the page renders alone, and never lets its own rendering fail silently.
+     * the page renders alone, and never lets its own rendering fail silently. In headless
+     * there is no page: the 500 goes out as JSON for an AJAX call, as plain text otherwise.
      * Dj_App_Bootstrap::renderErrorPage($params);
      * @param array $params exception (Throwable|null), message, file, line, log_ok
      * @return bool
      */
     public static function renderErrorPage($params = []) {
         $exception = empty($params['exception']) ? null : $params['exception'];
-        $is_dev = Dj_App_Config::cfg('app.debug', false);
+        $is_debug = Dj_App_Env::isDebug();
 
         // Discard any partially rendered output so the error page renders alone.
         while (ob_get_level() > 0) {
@@ -601,22 +718,52 @@ class Dj_App_Bootstrap {
 
         // The raw message can leak internals (SQL, dirs) — the public page shows a
         // generic line; the real message is in the log and on the dev page.
-        $display_msg = empty($is_dev) ? 'Something went wrong.' : $params['message'];
+        $display_msg = empty($is_debug) ? 'Something went wrong.' : $params['message'];
+        $echo_prefix = empty($exception) ? 'Djebel Fatal Error: ' : 'Djebel Error: ';
+
+        // Every visitor gets a ref to quote when reporting the failure. Whether the entry
+        // was written stays off the public page: a visitor comparing two different pages
+        // learns only how the site is configured.
+        $req_id = Dj_App_Util::reqId();
+
+        // Headless serves no page, so an API or a worker never gets one inside its answer.
+        if (Dj_App_Env::isHeadless()) {
+            $req_obj = Dj_App_Request::getInstance();
+
+            if ($req_obj->isAjax()) {
+                $res_obj = new Dj_App_Result();
+                $res_obj->msg($display_msg);
+                $res_obj->req_id = $req_id;
+
+                $json_params = [
+                    'http_code' => 500,
+                ];
+
+                $req_obj->json($res_obj, $json_params);
+            } else {
+                if (!headers_sent()) {
+                    http_response_code(500);
+                    header('Content-Type: text/plain; charset=UTF-8');
+                }
+
+                $error_text = sprintf("%s%s (ref: %s)\n", $echo_prefix, $display_msg, $req_id);
+                echo $error_text;
+            }
+
+            return true;
+        }
+
         $display_msg_esc = dj_esc_html($display_msg);
         $title_esc = dj_esc_html($title);
 
         $content = sprintf("<h1 class='djebel-app-error-title'>%s</h1>\n", $title_esc);
         $content .= sprintf("<div class='djebel-app-error-message'>%s</div>\n", $display_msg_esc);
 
-        // Every visitor gets a ref to quote when reporting the failure. Whether the entry
-        // was written stays off the public page: a visitor comparing two different pages
-        // learns only how the site is configured.
-        $req_id = Dj_App_Util::reqId();
         $req_id_esc = dj_esc_html($req_id);
 
         $content .= sprintf("<div class='djebel-app-error-message'>Ref: %s</div>\n", $req_id_esc);
 
-        if ($is_dev) {
+        if ($is_debug) {
             // label => value; every row renders through the ONE format below. A fatal
             // carries no class or code, so those rows only exist for an exception.
             $detail_rows = [];
@@ -663,7 +810,6 @@ class Dj_App_Bootstrap {
         $content .= "<div class='djebel-app-back-link'><a href='javascript:history.back()'>← Go Back</a></div>\n";
 
         $page_title = empty($exception) ? 'Fatal Error - ' . Dj_App::NAME : 'Error - DjebelApp';
-        $echo_prefix = empty($exception) ? 'Djebel Fatal Error: ' : 'Djebel Error: ';
 
         $options = [
             'status_code' => 500,
@@ -697,53 +843,6 @@ class Dj_App_Bootstrap {
 
         // run this again in case new headers were added by the functions.php
         Dj_App_Hooks::addAction( 'app.core.theme.functions_loaded', [ $req_obj, 'outputHeaders'] );
-
-        // Conditional plugin loading filter
-        Dj_App_Hooks::addFilter( 'app.plugin.options', [ $this, 'filterConditionalPlugins' ], 10, 2 );
-    }
-
-    /**
-     * Filter for conditional plugin loading based on URL patterns
-     * @param array $plugins_options
-     * @param array $ctx
-     * @return array
-     */
-    public function filterConditionalPlugins($plugins_options, $ctx)
-    {
-        $req_obj = Dj_App_Request::getInstance();
-        $current_url = $req_obj->getCleanRequestUrl();
-
-        if (empty($ctx['plugin_id']) || empty($current_url)) {
-            return $plugins_options;
-        }
-
-        $plugin_id = $ctx['plugin_id'];
-
-        if (!empty($plugins_options[$plugin_id]['load_if_url'])) {
-            $load_if_url = $plugins_options[$plugin_id]['load_if_url'];
-        } else {
-            $load_if_url = Dj_App_Config::cfg("plugins.{$plugin_id}.load_if_url");
-        }
-
-        if (empty($load_if_url)) {
-            return $plugins_options;
-        }
-
-        $patterns = explode('|', $load_if_url);
-        $patterns = Dj_App_String_Util::trim($patterns);
-        $matched = false;
-
-        // If the url matches we'll load it otherwise no.
-        foreach ($patterns as $pattern) {
-            if (strpos($current_url, $pattern) !== false) {
-                $matched = true;
-                break;
-            }
-        }
-
-        $plugins_options[$plugin_id]['active'] = $matched ? true : false;
-
-        return $plugins_options;
     }
 
     /**

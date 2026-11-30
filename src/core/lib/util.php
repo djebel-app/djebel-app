@@ -2130,22 +2130,23 @@ class Dj_App_Util {
 
     /**
      * Checks if a value represents a disabled state.
-     * It must be a clearly disabled state.
-     * 
+     * It must be a clearly disabled state: an empty value says nothing, so the caller's own
+     * default stands.
+     *
      * Returns true for:
      * - Boolean false
-     * - Null values
-     * - Non-scalar values (arrays, objects, etc.)
      * - Zero values (0, '0')
-     * - Empty strings ('')
      * - String 'false' (case-insensitive, whitespace is trimmed)
      * - String 'no' (case-insensitive, whitespace is trimmed)
      * - String 'off' (case-insensitive, whitespace is trimmed)
      * - String 'disabled' (case-insensitive, whitespace is trimmed)
-     * 
+     *
      * Returns false for:
+     * - Empty strings ('')
+     * - Null values
+     * - Non-scalar values (arrays, objects, etc.)
      * - Boolean true
-     * - Positive numeric values
+     * - Non-zero numeric values
      * - String 'true' (case-insensitive, whitespace is trimmed)
      * - String 'yes' (case-insensitive, whitespace is trimmed)
      * - String 'on' (case-insensitive, whitespace is trimmed)

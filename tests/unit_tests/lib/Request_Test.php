@@ -53,6 +53,90 @@ class Dj_App_Request_Test extends TestCase
         $this->assertStringContainsString('arch=x64', $alias_url);
     }
 
+    /**
+     * Pins REMOTE_ADDR as the address, IPv4 and IPv6 alike, and a forwarded header never
+     * replacing it: the header comes from the client and could name any address.
+     */
+    public function testGetUserIPReadsRemoteAddr()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+        $this->assertSame('203.0.113.9', $req_obj->getUserIP());
+
+        $_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.77';
+        $_SERVER['HTTP_X_REAL_IP'] = '198.51.100.78';
+        $this->assertSame('203.0.113.9', $req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '2001:db8::7';
+        $this->assertSame('2001:db8::7', $req_obj->getUserIP());
+    }
+
+    /**
+     * Pins '' for a missing, empty or malformed REMOTE_ADDR, so a caller never counts or matches
+     * on something that is not an address.
+     */
+    public function testGetUserIPIsEmptyWithoutAValidAddress()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        unset($_SERVER['REMOTE_ADDR']);
+        $this->assertEmpty($req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '';
+        $this->assertEmpty($req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '203.0.113.9<script>';
+        $this->assertEmpty($req_obj->getUserIP());
+
+        $_SERVER['REMOTE_ADDR'] = '999.0.0.1';
+        $this->assertEmpty($req_obj->getUserIP());
+    }
+
+    /**
+     * Pins the filter's answer replacing REMOTE_ADDR, for a site whose proxy leaves its own
+     * address there, and that answer being validated too.
+     */
+    public function testGetUserIPTakesTheFilteredAddress()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $_SERVER['REMOTE_ADDR'] = '10.0.0.5';
+
+        Dj_App_Hooks::addFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpFromProxy']);
+
+        try {
+            $proxy_ip = $req_obj->getUserIP();
+        } finally {
+            $is_proxy_filter_removed = Dj_App_Hooks::removeFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpFromProxy']);
+        }
+
+        $this->assertSame('198.51.100.20', $proxy_ip);
+        $this->assertTrue($is_proxy_filter_removed);
+
+        Dj_App_Hooks::addFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpMalformed']);
+
+        try {
+            $malformed_ip = $req_obj->getUserIP();
+        } finally {
+            $is_malformed_filter_removed = Dj_App_Hooks::removeFilter('app.core.request.user_ip', ['Dj_App_Request_Test', 'filterUserIpMalformed']);
+        }
+
+        $this->assertEmpty($malformed_ip);
+        $this->assertTrue($is_malformed_filter_removed);
+
+        $this->assertSame('10.0.0.5', $req_obj->getUserIP());
+    }
+
+    public static function filterUserIpFromProxy($user_ip, $ctx = [])
+    {
+        return '198.51.100.20';
+    }
+
+    public static function filterUserIpMalformed($user_ip, $ctx = [])
+    {
+        return 'not-an-address';
+    }
+
     public function testRequestMethodChecks()
     {
         $req_obj = Dj_App_Request::getInstance();
@@ -1351,6 +1435,52 @@ class Dj_App_Request_Test extends TestCase
     }
 
     /**
+     * Pins one Result per request, a success until something marks it, so every part of a request
+     * marks the same object. It is put back afterwards, since the request object lives for the run.
+     */
+    public function testGetResultIsOnePerRequest()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $first_res_obj = $req_obj->getResult();
+        $second_res_obj = $req_obj->getResult();
+
+        $this->assertSame($first_res_obj, $second_res_obj);
+        $this->assertTrue($first_res_obj->status());
+    }
+
+    /**
+     * Pins json() copying its answer's status into the request's Result, so a JSON failure sent
+     * with a 200 still reads as a failure at the end of the request.
+     */
+    public function testJsonCopiesItsStatusIntoTheResult()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $response_res_obj = $req_obj->getResult();
+
+        Dj_App_Hooks::addAction('app.exit', ['Dj_App_Request_Test', 'interceptAppExit']);
+        ob_start();
+
+        $exit_msg = '';
+
+        try {
+            $answer_res_obj = new Dj_App_Result();
+            $answer_res_obj->status(false);
+            $req_obj->json($answer_res_obj);
+        } catch (Exception $e) {
+            $exit_msg = $e->getMessage();
+        } finally {
+            ob_end_clean();
+            $json_status = $response_res_obj->status();
+            $response_res_obj->status(true);
+            $exit_listener_removed = Dj_App_Hooks::removeAction('app.exit', ['Dj_App_Request_Test', 'interceptAppExit']);
+        }
+
+        $this->assertEquals('dj_app_exit_intercepted', $exit_msg);
+        $this->assertNotEmpty($exit_listener_removed);
+        $this->assertFalse($json_status, 'the answer\'s status false reached the request\'s Result');
+    }
+
+    /**
      * data is always an object on the wire: a client that reads it as a map must not get []
      * just because there was nothing to put in it.
      */
@@ -1362,15 +1492,18 @@ class Dj_App_Request_Test extends TestCase
         $buff = '';
         $exit_msg = '';
 
+        $req_obj = Dj_App_Request::getInstance();
+        $response_res_obj = $req_obj->getResult();
+
         try {
             $res_obj = new Dj_App_Result();
 
-            $req_obj = Dj_App_Request::getInstance();
             $req_obj->json($res_obj);
         } catch (Exception $e) {
             $exit_msg = $e->getMessage();
         } finally {
             $buff = ob_get_clean();
+            $response_res_obj->status(true);
             $exit_listener_removed = Dj_App_Hooks::removeAction('app.exit', ['Dj_App_Request_Test', 'interceptAppExit']);
         }
 
@@ -1382,9 +1515,76 @@ class Dj_App_Request_Test extends TestCase
         $this->assertInstanceOf(stdClass::class, $decoded->data);
     }
 
+    /**
+     * Stops a redirect at its filter and carries out the address it was about to send. The CLI
+     * keeps no headers, so the Location a redirect sets cannot be read back any other way.
+     */
+    public static function throwRedirectUrl($url, $ctx = [])
+    {
+        throw new Dj_App_Exception('dj_app_redirect_intercepted', [ 'url' => $url, ]);
+    }
+
+    /**
+     * Pins redirect()'s params array: the query params join the address, and force decides
+     * whether to redirect but never shows up in it.
+     */
+    public function testRedirectAddsItsParamsButNeverTheForceOption()
+    {
+        Dj_App_Hooks::addFilter('app.request.redirect_url', ['Dj_App_Request_Test', 'throwRedirectUrl']);
+
+        $redirect_url = '';
+
+        try {
+            // redirect() skips a GET to the page it is already on, so the current page differs
+            $_SERVER['REQUEST_URI'] = '/app';
+
+            $redirect_params = [
+                'next' => '/send/msg?c=CA1234AB',
+                'force' => Dj_App_Request::REDIRECT_FORCE,
+            ];
+
+            $req_obj = Dj_App_Request::getInstance();
+            $req_obj->redirect('/login', $redirect_params);
+        } catch (Dj_App_Exception $e) {
+            $exc_data = $e->getData();
+            $redirect_url = $exc_data['url'];
+        } finally {
+            $filter_removed = Dj_App_Hooks::removeFilter('app.request.redirect_url', ['Dj_App_Request_Test', 'throwRedirectUrl']);
+        }
+
+        $this->assertNotEmpty($filter_removed);
+        $this->assertEquals('/login?next=%2Fsend%2Fmsg%3Fc%3DCA1234AB', $redirect_url);
+    }
+
+    /**
+     * Pins the older call shape: a force flag passed where the params array now goes still
+     * redirects, and adds nothing to the address.
+     */
+    public function testRedirectStillTakesTheForceFlagInTheParamsSlot()
+    {
+        Dj_App_Hooks::addFilter('app.request.redirect_url', ['Dj_App_Request_Test', 'throwRedirectUrl']);
+
+        $redirect_url = '';
+
+        try {
+            // redirect() skips a GET to the page it is already on, so the current page differs
+            $_SERVER['REQUEST_URI'] = '/app';
+
+            $req_obj = Dj_App_Request::getInstance();
+            $req_obj->redirect('/login', Dj_App_Request::REDIRECT_FORCE);
+        } catch (Dj_App_Exception $e) {
+            $exc_data = $e->getData();
+            $redirect_url = $exc_data['url'];
+        } finally {
+            $filter_removed = Dj_App_Hooks::removeFilter('app.request.redirect_url', ['Dj_App_Request_Test', 'throwRedirectUrl']);
+        }
+
+        $this->assertNotEmpty($filter_removed);
+        $this->assertEquals('/login', $redirect_url);
+    }
+
     public function testIsOriginAllowedAcceptsTheSiteHostAndItsSubdomains()
     {
-        $_SERVER['HTTPS'] = 'on';
         $req_obj = Dj_App_Request::getInstance();
 
         $allowed_origins = [
@@ -1410,7 +1610,6 @@ class Dj_App_Request_Test extends TestCase
      */
     public function testIsOriginAllowedRefusesLookalikeOrigins()
     {
-        $_SERVER['HTTPS'] = 'on';
         $req_obj = Dj_App_Request::getInstance();
 
         $refused_origins = [
@@ -1441,8 +1640,6 @@ class Dj_App_Request_Test extends TestCase
     {
         $req_obj = Dj_App_Request::getInstance();
 
-        $_SERVER['HTTPS'] = 'on';
-
         $http_origin_params = [ 'origin' => 'http://example.com', 'host' => 'example.com', ];
         $http_on_https = $req_obj->isOriginAllowed($http_origin_params);
 
@@ -1462,7 +1659,6 @@ class Dj_App_Request_Test extends TestCase
 
     public function testIsOriginAllowedRefusesWhenThereIsNoHost()
     {
-        $_SERVER['HTTPS'] = 'on';
         $req_obj = Dj_App_Request::getInstance();
 
         $origin_params = [ 'origin' => 'https://example.com', 'host' => '', ];

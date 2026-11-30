@@ -29,7 +29,9 @@ class Dj_App_Env {
             return Dj_App_Env::$env_name;
         }
 
-        $env_name = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV,APP_ENV');
+        // DJEBEL_APP_ENV alone: another app on the same server may set APP_ENV for itself, and its
+        // staging would make this a work box that prints dumps on its pages.
+        $env_name = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV');
 
         // A desktop session means a workstation, and a workstation is a dev box. It is only a
         // DEFAULT now: an install that declares an environment, and a listener that overrides
@@ -136,6 +138,33 @@ class Dj_App_Env {
     }
 
     /**
+     * Returns true when the app.core.headless switch is on, read as an on/off word (1, true, yes,
+     * on, enabled); a word it does not know answers false. It does not look at app.core.run.
+     * Dj_App_Env::isHeadless();
+     * @return bool
+     */
+    public static function isHeadless() {
+        $headless = Dj_App_Config::cfg('app.core.headless', false);
+        $is_headless = !empty($headless) && Dj_App_Util::isEnabled($headless);
+
+        return $is_headless;
+    }
+
+    /**
+     * Returns true when DJEBEL_APP_DEBUG is on, read as an on/off word (1, true, yes, on, enabled);
+     * a word it does not know answers false. Debug mode shows visitors file names, traces and
+     * crash messages, so only djebel's own variable turns it on, never a bare APP_DEBUG.
+     * Dj_App_Env::isDebug();
+     * @return bool
+     */
+    public static function isDebug() {
+        $debug = Dj_App_Config::cfg('DJEBEL_APP_DEBUG', false);
+        $is_debug = !empty($debug) && Dj_App_Util::isEnabled($debug);
+
+        return $is_debug;
+    }
+
+    /**
      * Returns true if the script runs as a web request.
      * Dj_App_Env::isWebRequest();
      * @return bool
@@ -228,7 +257,7 @@ class Dj_App_Env {
 
     /**
      * Gets the value of an environment variable. Accepts ALTERNATIVE names too —
-     * an array or a CSV list ('DJEBEL_APP_ENV,APP_ENV') — the first SET value wins.
+     * an array or a CSV list ('MY_APP_KEY,MY_KEY') — the first SET value wins.
      * Dj_App_Env::getEnv();
      * @param string|array $key
      * @return string
@@ -308,7 +337,7 @@ class Dj_App_Env {
 
     /**
      * Searches for a value in an environment variable or in a constant or defaults to a value.
-     * Accepts CSV fallback keys — 'DJEBEL_APP_ENV,APP_ENV' — first non-empty wins.
+     * Accepts CSV fallback keys — 'MY_APP_KEY,MY_KEY' — first non-empty wins.
      * Dj_App_Env::getEnvConst();
      * @param string $key
      * @param mixed $default

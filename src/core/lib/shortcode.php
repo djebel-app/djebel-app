@@ -7,6 +7,11 @@
  * [dj_app_remote_content url="test.html"]
  */
 class Dj_App_Shortcode {
+    // Opens the text that stands in for '[' inside a rendered shortcode's output while the page
+    // is searched. Random hex follows it on every run, so no text a page holds can match it and
+    // nothing a visitor sends can shape it.
+    const MASKED_BRACKET_PREFIX = 'dj_app_shortcode_masked_bracket_';
+
     private $shortcodes = [];
 
     /**
@@ -230,6 +235,7 @@ class Dj_App_Shortcode {
         $options_obj = Dj_App_Options::getInstance();
         $process_all_default = Dj_App_Config::cfg('app.core.shortcodes.process_all', false);
         $process_all = $options_obj->isEnabled('app.shortcodes.process_all', $process_all_default);
+        $masked_bracket = '';
 
         foreach ($shortcodes as $shortcode => $callback) {
             if (!is_callable($callback)) {
@@ -262,6 +268,11 @@ class Dj_App_Shortcode {
                     break;
                 }
 
+                // A param may hold an earlier tag's output: its callback gets the bracket itself.
+                if (!empty($masked_bracket) && (strpos($params_str, $masked_bracket) !== false)) {
+                    $params_str = str_replace($masked_bracket, '[', $params_str);
+                }
+
                 // parse params
                 if (!empty($params_str)) {
                     $params = $this->parseShortcodeParams($params_str);
@@ -276,6 +287,20 @@ class Dj_App_Shortcode {
                     $result = $output;
                 }
 
+                // The page is searched again for every tag, and this output is about to be part
+                // of it. Its brackets wait behind a stand-in until the search is over, so a tag
+                // inside it never runs: a form that shows a visitor's typed text again would
+                // otherwise hand that text to this loop, the form's own tag included.
+                if (!empty($result) && (strpos($result, '[') !== false)) {
+                    if (empty($masked_bracket)) {
+                        $random_bytes = random_bytes(8);
+                        $random_hex = bin2hex($random_bytes);
+                        $masked_bracket = self::MASKED_BRACKET_PREFIX . $random_hex . '_';
+                    }
+
+                    $result = str_replace('[', $masked_bracket, $result);
+                }
+
                 if ($process_all) {
                     // Only the occurrence just found is consumed, so the next pass calls the
                     // callback again for the next one.
@@ -287,6 +312,11 @@ class Dj_App_Shortcode {
                     $content = str_replace($tag_and_params_str, $result, $content);
                 }
             }
+        }
+
+        // Nothing searches the page from here on, so the brackets the tags printed go back in.
+        if (!empty($masked_bracket)) {
+            $content = str_replace($masked_bracket, '[', $content);
         }
 
         $buff = $content_before_body . $content;

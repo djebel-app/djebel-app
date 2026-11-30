@@ -9,11 +9,17 @@ class Dj_App_Env_Test extends TestCase
 {
     private $backup_djebel_env = false;
     private $backup_app_env = false;
+    private $backup_core_headless = false;
+    private $backup_debug = false;
+    private $backup_bare_debug = false;
 
     protected function setUp(): void
     {
         $this->backup_djebel_env = getenv('DJEBEL_APP_ENV');
         $this->backup_app_env = getenv('APP_ENV');
+        $this->backup_core_headless = getenv('DJEBEL_APP_CORE_HEADLESS');
+        $this->backup_debug = getenv('DJEBEL_APP_DEBUG');
+        $this->backup_bare_debug = getenv('APP_DEBUG');
 
         // Cleared through the framework, not putenv: the resolved environment is remembered
         // for the request, and only this path drops it. A raw putenv would leave the previous
@@ -33,6 +39,18 @@ class Dj_App_Env_Test extends TestCase
 
         $app_env = $this->backup_app_env === false ? null : $this->backup_app_env;
         Dj_App_Env::set('APP_ENV', $app_env);
+
+        $core_headless = $this->backup_core_headless === false ? null : $this->backup_core_headless;
+        Dj_App_Env::set('DJEBEL_APP_CORE_HEADLESS', $core_headless);
+
+        $debug = $this->backup_debug === false ? null : $this->backup_debug;
+        Dj_App_Env::set('DJEBEL_APP_DEBUG', $debug);
+
+        $bare_debug = $this->backup_bare_debug === false ? null : $this->backup_bare_debug;
+        Dj_App_Env::set('APP_DEBUG', $bare_debug);
+
+        $cfg_attribs = [ 'override' => 1, ];
+        Dj_App_Config::cfg('app.core.headless', '', $cfg_attribs);
     }
 
     /**
@@ -85,6 +103,26 @@ class Dj_App_Env_Test extends TestCase
     }
 
     /**
+     * Pins that djebel's environment comes from DJEBEL_APP_ENV alone: another app on the same
+     * server may set APP_ENV for itself, and its staging must not make djebel print dumps.
+     */
+    public function testGetAppEnvIgnoresTheBareName()
+    {
+        Dj_App_Env::set('APP_ENV', 'staging');
+
+        $env_name = Dj_App_Env::getAppEnv();
+
+        $this->assertNotEquals('staging', $env_name, 'a bare APP_ENV declares nothing for djebel');
+        $this->assertFalse(Dj_App_Env::isStaging(), 'a bare APP_ENV makes no work box');
+
+        Dj_App_Env::set('DJEBEL_APP_ENV', 'live');
+
+        $env_name = Dj_App_Env::getAppEnv();
+
+        $this->assertEquals('live', $env_name, 'DJEBEL_APP_ENV declares it, the bare name beside it');
+    }
+
+    /**
      * The bootstrap primes REQUEST_METHOD and REQUEST_URI to fake a web request, so the CLI
      * check is the only thing left answering false here — drop it and this case fails.
      */
@@ -103,6 +141,73 @@ class Dj_App_Env_Test extends TestCase
     public function testIsCliUnderTheCliSapi()
     {
         $this->assertTrue(Dj_App_Env::isCli(), 'The suite runs under the cli SAPI');
+    }
+
+    /**
+     * Pins that the headless switch is read as an on/off word, and that an empty value or a word
+     * it does not know keeps it off: a plugin written for headless must never act on a page
+     * because of a typo.
+     */
+    public function testIsHeadlessReadsOnOffWords()
+    {
+        $headless_cases = [
+            [ 'word' => '1', 'is_headless' => true, ],
+            [ 'word' => 'yes', 'is_headless' => true, ],
+            [ 'word' => 'on', 'is_headless' => true, ],
+            [ 'word' => '0', 'is_headless' => false, ],
+            [ 'word' => 'no', 'is_headless' => false, ],
+            [ 'word' => 'false', 'is_headless' => false, ],
+            [ 'word' => '', 'is_headless' => false, ],
+            [ 'word' => 'unknown_word', 'is_headless' => false, ],
+        ];
+
+        $cfg_attribs = [ 'override' => 1, ];
+
+        foreach ($headless_cases as $headless_case) {
+            Dj_App_Env::set('DJEBEL_APP_CORE_HEADLESS', $headless_case['word']);
+
+            // Clears the value the previous case left, so each case is read afresh.
+            Dj_App_Config::cfg('app.core.headless', '', $cfg_attribs);
+
+            $is_headless = Dj_App_Env::isHeadless();
+            $this->assertSame($headless_case['is_headless'], $is_headless, "headless='{$headless_case['word']}'");
+        }
+    }
+
+    /**
+     * Pins that debug mode is read from DJEBEL_APP_DEBUG as an on/off word: an off word or one it
+     * does not know keeps the details off the error page, and a bare APP_DEBUG never turns them on.
+     */
+    public function testIsDebugReadsOnOffWords()
+    {
+        $debug_cases = [
+            [ 'word' => '1', 'is_debug' => true, ],
+            [ 'word' => 'yes', 'is_debug' => true, ],
+            [ 'word' => 'on', 'is_debug' => true, ],
+            [ 'word' => '0', 'is_debug' => false, ],
+            [ 'word' => 'no', 'is_debug' => false, ],
+            [ 'word' => 'off', 'is_debug' => false, ],
+            [ 'word' => '', 'is_debug' => false, ],
+            [ 'word' => 'unknown_word', 'is_debug' => false, ],
+        ];
+
+        foreach ($debug_cases as $debug_case) {
+            Dj_App_Env::set('DJEBEL_APP_DEBUG', $debug_case['word']);
+
+            $is_debug = Dj_App_Env::isDebug();
+            $this->assertSame($debug_case['is_debug'], $is_debug, "debug='{$debug_case['word']}'");
+        }
+
+        $env_vars = [
+            'DJEBEL_APP_DEBUG' => null,
+            'APP_DEBUG' => '1',
+        ];
+
+        Dj_App_Env::set($env_vars);
+
+        $is_debug = Dj_App_Env::isDebug();
+
+        $this->assertFalse($is_debug, 'a bare APP_DEBUG does not turn debug mode on');
     }
 
     /**

@@ -17,6 +17,9 @@ and exposes hooks so *other* plugins can extend it — it never absorbs adjacent
 The test: if a responsibility could be peeled off and the plugin still does its core job, it
 doesn't belong inside the plugin — it's an add-on.
 
+Code another plugin or a CLI tool could reuse is not a plugin's job either: it goes into a lib
+(`lib-guide.md`), and the plugin calls it.
+
 ## Naming Conventions (MANDATORY)
 
 A plugin's name appears in several places, and the prefix it carries depends on **where** it
@@ -70,10 +73,11 @@ The `<descriptor>` names the element by its **role**, never by an abbreviation o
 
 ## Official plugins and everyone else's
 
-The `djebel-` prefix is reserved for **official** plugins — the ones approved by the author
-of the framework. Every other plugin, whether it stays private to its owner's sites or is
-shared with other people, never takes a `djebel-` name: it carries its **owner's prefix**
-in the same place, through the same tiers. A `djebel-` name then always means "official".
+The `djebel-` prefix is for **official** plugins ONLY — the ones the djebel maintainers
+publish. Every other plugin never takes a `djebel-` name, whether it stays private to its
+owner's sites, is written for one site, or is shared with other people: it carries its
+**owner's prefix** in the same place, through the same tiers. A `djebel-` name then always
+means "official".
 
 The official ones each live in their own GitHub organization:
 
@@ -103,6 +107,13 @@ plugin code is ever committed into the site's own repo.
 
 - Decide the home by *is it distributable?*, not *who needed it first*. A plugin first built
   because one site needed it is still distributable if it's generic — give it its own repo.
+  A repo of its own does not make a plugin official: it keeps its owner's prefix unless the
+  djebel maintainers publish it.
+- **A new plugin or lib starts in the site that needs it,** never in a checkout of its own: its
+  repo is cloned over `https://` into the folder the submodule will hold
+  (`.ht_djebel/app/lib/<lib>` for a lib), its first commit pushed from there, and the folder then
+  registered with `git submodule add` under the **ssh** address (`git@github.com:<org>/<repo>.git`),
+  so a server deploying the site pulls it with its deploy key.
 - **Fix once, pull everywhere:** edit + commit + push from inside any site's submodule
   checkout (the commit lands in the **plugin** repo); every other site then runs
   `git submodule update --remote <plugin>` and bumps its pinned pointer.
@@ -149,6 +160,46 @@ Dj_App_Hooks::addAction('app.core.init', [$obj, 'init']);
 ```
 
 Register the plugin's own hooks/shortcodes inside `init()`.
+
+### Headless: a caller with no page
+
+An API or a worker can boot djebel with `app.core.headless` on (`config.md`): plugins load and
+nothing is served. `app.core.init` fires there as on a page, so a plugin sets itself up as usual;
+its shortcodes and page filters simply never run, since no page is drawn. Right after it,
+`app.core.headless.init` fires for a plugin written for headless:
+
+```php
+$obj = Djebel_Plugin_Example::getInstance();
+Dj_App_Hooks::addAction('app.core.headless.init', [$obj, 'checkRequest']);
+```
+
+A plugin that must act, or stay quiet, only in headless asks `Dj_App_Env::isHeadless()` from its
+`init()`. On a djebel older than this mode the method is missing, so a plugin that may run there
+checks `method_exists('Dj_App_Env', 'isHeadless')` first.
+
+With no theme, a plugin that has to answer first, a limiter refusing a request say, answers with
+`Dj_App_Request::json()`, which sends the Result and exits. A crash in headless prints no box; it
+is logged with its ref.
+
+### After the response: how the request went
+
+Every request, a page, a JSON answer or a headless one, keeps one Result for its outcome, a
+success until something marks it: `$req_obj->getResult()` on `Dj_App_Request`. A failure the
+response code does not carry, such as a refused sign-in shown as a page, is marked on it
+(`$res_obj->status(false)`); `json()` copies its answer's status in. A listener added with
+`Dj_App_Hooks::addShutdownAction()` runs once the client has the response and gets `$ctx`:
+`res_obj`, that Result, false once the response carries an error code, and `http_code`. A listener
+may add its own fields to the Result for the listeners after it.
+
+```php
+Dj_App_Hooks::addShutdownAction([$obj, 'countRequest']);
+
+public function countRequest($ctx = [])
+{
+    $is_success = $ctx['res_obj']->isSuccess();
+    // ...
+}
+```
 
 ## Reading config
 

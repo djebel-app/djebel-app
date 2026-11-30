@@ -11,49 +11,72 @@ not interchangeable**, and picking the wrong one is the most common config mista
 
 | | `Dj_App_Config::cfg($key, $default)` | `Dj_App_Options::getInstance()->get($key, $default)` |
 |---|---|---|
-| Reads | env vars + PHP constants | `app.ini` |
-| Does NOT read | `app.ini` | env vars / constants |
-| Set by | hosting env, `.env`, `define()` | the site owner, in a text file |
+| Reads | env vars + PHP constants, then, for a key under `app.`, the `[app]` section of `app.ini` | `app.ini` |
+| Does NOT read | any other section of `app.ini` | env vars / constants |
+| Set by | hosting env, `.env`, `define()`, the site's `[app]` lines | the site owner, in a text file |
 | Typical use | infrastructure: where things live, kill switches | site behavior: title, theme, plugins |
 
-`cfg()` never opens `app.ini`. A key read only through `cfg()` **cannot be set from
-`app.ini`, no matter how it is spelled there.**
+### Setting an `app.*` key from `app.ini`
 
-### Making a key settable from `app.ini`
+A key under `app.` that no variable or constant sets is read from the `[app]` section, under its
+name without `core.`: `cfg('app.core.load_libs')` reads `[app] load_libs`, and
+`cfg('app.load_libs')` reads the same line. A variable or constant always wins over the line, so a
+server can override what a site's repo ships:
 
-A key is app.ini-settable only when someone explicitly bridges the two tiers — Options
-first, `cfg()` as the fallback default:
-
-```php
-$load_libs = $options_obj->get('app.load_libs', Dj_App_Config::cfg('app.core.load_libs'));
+```ini
+[app]
+load_libs = orbisius*
+shortcodes.process_all = 0
 ```
 
-For a boolean, use the Options helper rather than nesting the two calls:
+A line counts for the reads made after `app.ini` has loaded. The keys that locate it
+(`app.sys.*`, `app.env_file`, `app.core.conf_dir`, `app.core.private_dir_name`) and
+`app.core.options.load` are read before, so set them as a variable or a constant; an `[app]` line
+for one reaches only code that reads it after the load. A key outside `app.`,
+such as `db_prefix`, or one given by its full `DJEBEL_APP_` name, such as `DJEBEL_APP_DEBUG`, is
+never read from `app.ini`.
+
+`cfg()` hands back the value as written; an on/off setting is read with
+`Dj_App_Util::isEnabled()` / `isDisabled()`, which take `1` / `true` / `yes` / `on` /
+`enabled` and `0` / `false` / `no` / `off` / `disabled`:
 
 ```php
-$process_all_default = Dj_App_Config::cfg('app.core.shortcodes.process_all', false);
-$process_all = $options_obj->isEnabled('app.shortcodes.process_all', $process_all_default);
+$process_all = Dj_App_Config::cfg('app.core.shortcodes.process_all');
+$process_all = Dj_App_Util::isEnabled($process_all);
 ```
-
-`isEnabled($key, $default = false)` / `isDisabled($key, $default = true)` accept
-`1` / `true` / `yes` / `on` / `enabled`. The `$default` matters: it distinguishes an
-ABSENT key from an explicit `0`.
-
-The *app.ini* column of the `app.core.*` table below names every core key bridged today; a
-key with no entry there is env/constant only.
 
 ## How each tier resolves
 
 **`cfg('app.core.foo')`** tries, in order:
 
 1. `getenv('app.core.foo')` — the raw key
-2. `getenv('APP_CORE_FOO')` — non-word chars to `_`, uppercased
-3. `getenv('DJEBEL_APP_CORE_FOO')` — same, `DJEBEL_` prefixed
-4. `constant('APP_CORE_FOO')`, then `constant('DJEBEL_APP_CORE_FOO')`
-5. the `$default` argument
+2. `getenv('DJEBEL_APP_CORE_FOO')` — non-word chars to `_`, uppercased, under the `DJEBEL_APP_`
+   prefix every djebel name carries: a key under `app.` gets `DJEBEL_`, any other key the whole
+   prefix (`db_prefix` is read as `DJEBEL_APP_DB_PREFIX`), and a key given as `DJEBEL_APP_FOO`
+   is used as it is
+3. `constant('DJEBEL_APP_CORE_FOO')`
+4. only for a key outside djebel's names, such as `api.dev_url`: the bare name,
+   `getenv('API_DEV_URL')`, then `constant('API_DEV_URL')`, read only while no `DJEBEL_APP_`
+   name is set, env or constant
+5. only for a key under `app.`, once `app.ini` has loaded: its `[app]` line, the key without
+   `app.` and `core.` (`[app] foo`)
+6. the `$default` argument
 
-The resolved value passes through `replaceSystemVars()` and the `app.core.cfg` filter,
-then is written back to the environment so later reads in the same request are cheap.
+A key under `app.`, or one given by its full `DJEBEL_APP_` name, never falls back to its bare
+name: `APP_DEBUG`, `APP_ENV` and `APP_SITE_ROOT_DIR` are names other software on the same server
+sets for itself. Debug mode is asked through `Dj_App_Env::isDebug()`, which reads
+`DJEBEL_APP_DEBUG` by its full name.
+
+The resolved value passes through `replaceSystemVars()`, the `app.core.cfg` filter, and then
+a filter named after the key itself, so code that reads `app.core.load_libs` needs no filter line
+of its own: a listener on `app.core.load_libs` gets the value. It is then written back to the
+environment, under the key as given, so later reads in the same request
+stop at step 1. A value from `app.ini` is not written back: the options can change during a
+request, through an option filter or a test's `setData()`, and a later read asks them again.
+
+A value read back at step 1 goes through both filters again, so a listener is handed its own
+output on every later read and has to give the same value back: one that appends to the value
+would append again on each read.
 
 **A `.env` is an ini file, so its comments start with `;` — never `#`.** `#` is not an ini
 comment character: a `#` line containing a paren makes the whole file fail to parse, and an
@@ -71,17 +94,21 @@ default). Dotted keys nest: `[app] shortcodes.process_all` is read as
 An `app.ini` value may be decided by the environment:
 
 ```ini
-; on when DEV_ENV is truthy, empty otherwise
+; 0 when DEV_ENV is truthy, empty otherwise
 djebel-static-content.cache = @dj_if env.DEV_ENV:0
 
 ; compare against a value; != negates
-djebel-faq.cache = @dj_if env.APP_ENV=prod:1
+djebel-faq.cache = @dj_if env.DJEBEL_APP_ENV=prod:1
 ```
 
 Format is `@dj_if env.CONDITION:RESULT`. With no `=`, the condition is true when the env
 var holds an enabled value. With `=` / `!=`, the env value is matched against the
 expected one. **No match yields an empty string**, not the untouched directive — so an
 unmatched conditional reads as "not set" and the consumer's own default applies.
+
+A key holds one value: written twice, the later line wins, even when its condition did not match
+and left it empty. A plain value above a conditional line for the same key is lost wherever the
+condition fails, so a key gets one line and the default covers the other case.
 
 ## `app.sys.*` — where the framework lives
 
@@ -96,40 +123,76 @@ Resolved before anything else loads; override only when relocating the install.
 | `app.sys.plugins.shared_plugins_dir` | *(unset)* |
 | `app_doc_root_dir` | detected document root |
 | `app_site_root_dir` | detected site root |
-| `env_file` | `<conf dir>/.env` |
+| `app.env_file` | `<conf dir>/.env` |
 
 ## `app.core.*` — core subsystem toggles
 
-Env/constant only unless the *app.ini* column names a key.
+The *app.ini* column is the `[app]` line that sets each key when no variable or constant does;
+— marks a key read before `app.ini` loads, which is env or constant only.
 
 | Key | Default | app.ini | What it does |
 |---|---|---|---|
-| `app.core.run` | `true` | — | Master switch. Off = load the framework without serving a request (how the test suite boots it). |
-| `app.core.headless` | `false` | — | Skip theme/page output. |
+| `app.core.run` | `true` | `[app] run` | Master switch. Off = core only: the framework loads, no plugin loads, nothing is served (how the test suite and the tools boot it). Off wins over headless. |
+| `app.core.headless` | `false` | `[app] headless` | On = plugins load and nothing is served, for an API or a worker that boots djebel. See below. |
 | `app.core.options.load` | `true` | — | Load `app.ini` at all. |
 | `app.core.conf_dir` | *(detected)* | — | Where `app.ini` and `.env` live. |
 | `app.core.private_dir_name` | `.ht_djebel` | — | Name of the private dir scanned for upward from the script dir. |
 | `app.core.load_lib_loader` | *(unset)* | `[app] load_lib_loader` | Make the on-demand lib loader (`Dj_App_Lib`) available. |
 | `app.core.load_libs` | *(unset)* | `[app] load_libs` | Eager-load libs at bootstrap. `1`/`true`/`*` = all, or a list of ids/globs (`orbisius*`). |
-| `app.core.plugins.load_non_public_plugins` | *whether the dir exists* | — | Also load plugins from the private plugins dir. |
-| `app.core.plugins.continue_loading` | `true` | — | Keep loading the remaining plugins after one fails. |
-| `app.core.theme.load_theme` | `true` | `[theme] load_theme` | Theme system toggle. |
-| `app.core.theme.load_theme_functions` | `[site] theme_load_functions` | `[site] theme_load_functions` | Load the theme's `functions.php`. **Reversed bridge** — app.ini supplies the default and env/constant OVERRIDES it. |
-| `app.core.theme.load_theme_header` | `false` when the theme ships a main file | — | Load `header.php`. |
-| `app.core.theme.load_theme_footer` | `false` when the theme ships a main file | — | Load `footer.php`. |
-| `app.core.shortcodes.load` | `true` | — | Shortcode system toggle. |
-| `app.core.shortcodes.full_page_replace` | `false` | — | Replace shortcodes in the whole buffer instead of only from `<body>`. |
+| `app.core.plugins.load_non_public_plugins` | *whether the dir exists* | `[app] plugins.load_non_public_plugins` | Also load plugins from the private plugins dir. |
+| `app.core.plugins.continue_loading` | `true` | `[app] plugins.continue_loading` | Keep loading the remaining plugins after one fails. |
+| `app.core.theme.load_theme` | `true` | `[app] theme.load_theme`, then `[theme] load_theme` | Theme system toggle; off in either place keeps the theme off. |
+| `app.core.theme.load_theme_functions` | `[site] theme_load_functions` | `[app] theme.load_theme_functions` | Load the theme's `functions.php`. `[site] theme_load_functions` is the default, and a variable, a constant or the `[app]` line overrides it. |
+| `app.core.theme.load_theme_header` | `false` when the theme ships a main file | `[app] theme.load_theme_header` | Load `header.php`. |
+| `app.core.theme.load_theme_footer` | `false` when the theme ships a main file | `[app] theme.load_theme_footer` | Load `footer.php`. |
+| `app.core.shortcodes.load` | `true` | `[app] shortcodes.load` | Shortcode system toggle. |
+| `app.core.shortcodes.full_page_replace` | `false` | `[app] shortcodes.full_page_replace` | Replace shortcodes in the whole buffer instead of only from `<body>`. |
 | `app.core.shortcodes.process_all` | `false` | `[app] shortcodes.process_all` | Call the callback for EVERY occurrence. See the warning below. |
-| `app.core.assets.load` | `true` | — | Asset queue toggle (`Dj_App_Assets`). Off = plugin `register()` calls have nowhere to go, so no asset tags are emitted. |
-| `app.core.assets.use_min` | `Dj_App_Env::isLive()` | `[app] core.assets.use_min` | Serve `name.min.js` / `name.min.css` when one sits beside the file a plugin named. See below. |
+| `app.core.assets.load` | `true` | `[app] assets.load` | Asset queue toggle (`Dj_App_Assets`). Off = plugin `register()` calls have nowhere to go, so no asset tags are emitted. |
+| `app.core.assets.use_min` | `Dj_App_Env::isLive()` | `[app] assets.use_min` | Serve `name.min.js` / `name.min.css` when one sits beside the file a plugin named. See below. |
 | `app.core.cache_method` | `php_serialize` | `[app] cache_method` | How `Dj_App_Cache` encodes its files: `php_serialize` or `json`. See below. |
-| `app.core.output.render_generator` | `true` | — | Emit the generator meta tag. |
-| `app.core.process_missing_static_files` | `false` | — | Let the app handle requests for missing static files. |
-| `app.core.log.file` | *(unset)* | — | Log file location. |
+| `app.core.output.render_generator` | `true` | `[app] output.render_generator` | Emit the generator meta tag. |
+| `app.core.process_missing_static_files` | `false` | `[app] process_missing_static_files` | Let the app handle requests for missing static files. |
+| `app.core.log.file` | *(unset)* | `[app] log.file` | Log file location; the line counts for what is logged after `app.ini` loads. |
 
 The plugin system itself has **no config key** — it is gated only by the
 `app.core.plugins.load_plugins` filter (default `true`), so turning it off means
 hooking that filter, not setting a value.
+
+### `run` and `headless` — three ways to boot
+
+| `app.core.run` | `app.core.headless` | Loads | Serves |
+|---|---|---|---|
+| off | either | core libs, `app.ini`, libs, shortcodes | nothing: tests, CLI tools |
+| on | on | the above, then every plugin folder | nothing of its own: an API, a worker |
+| on | off | everything | the page |
+
+Both are on/off words. Run is off for `0`, `false`, `no`, `off`, `disabled` or an empty value;
+headless is on for `1`, `true`, `yes`, `on`, `enabled`. A word neither knows keeps each switch's
+default, and headless is read only when run is on.
+
+In headless the plugins load through the same rules as on a page (`active`, `load_if_url`, the PHP
+version), and then:
+
+- `app.core.init` fires as on a page, then `app.core.headless.init` for plugins written for
+  headless. A plugin asks `Dj_App_Env::isHeadless()` when it must act, or stay quiet, only there.
+- The static-file 404 is skipped: the URL belongs to the caller, and an API route may end in `.jpg`.
+- Nothing is buffered, themed or printed. A plugin that crashes is logged with its ref and prints no
+  box. The shutdown hooks still run.
+- An error that ends the request answers with a 500 and never a page: a failed Result with the ref
+  under `data.req_id` for an AJAX call, one line of plain text with the ref otherwise.
+- A server-wide shared plugins folder loads too; a caller that wants none of it sets
+  `app.sys.plugins.shared_plugins_dir` to an empty value.
+
+Both come from a variable, a constant or the site's `[app] run` / `[app] headless` line. A
+caller's entry script sets the variable, which wins over the line, so a tool or a test that turns
+run off is never overridden by the site:
+
+```php
+putenv('DJEBEL_APP_CORE_HEADLESS=1');
+```
+
+A constant counts as `0` or `1`; one defined as `false` is ignored and the default applies.
 
 ### ⚠ `shortcodes.process_all` is a performance trade
 
@@ -166,7 +229,7 @@ Set it explicitly to override the environment:
 
 ```ini
 [app]
-core.assets.use_min = 0
+assets.use_min = 0
 ```
 
 A filter gets the last word, and it runs for **every** asset — so a site can decide per
@@ -203,8 +266,8 @@ data in one of two encodings:
 cache_method = json
 ```
 
-When `app.ini` says nothing, the env var or constant `DJEBEL_APP_CORE_CACHE_METHOD` supplies
-the method, and a filter gets the last word:
+The env var or constant `DJEBEL_APP_CORE_CACHE_METHOD` wins over that line, and a filter gets
+the last word:
 
 ```php
 Dj_App_Hooks::addFilter('app.cache.method', ['My_Plugin', 'filterCacheMethod']);
@@ -234,7 +297,7 @@ again as JSON. After a switch back, its JSON entries keep working until they exp
 
 | Key | Default | What it does |
 |---|---|---|
-| `app.debug` | `false` | Debug mode. |
+| `DJEBEL_APP_DEBUG` | `false` | Debug mode: the error page and the plugin crash box show their details. Code asks `Dj_App_Env::isDebug()`, which reads it as an on/off word, env or constant; the bare `APP_DEBUG` is a name other apps set for themselves and is never read. |
 | `app.error_logging` | `true` | Write PHP errors to a log. |
 | `app.error_log_file` | *(derived)* | Where those errors go. |
 | `app.request.finish_request_time_limit` | `120` | Seconds allowed for post-response work after the client is released. |
@@ -293,7 +356,8 @@ Resolved once per run — an id that changed halfway through would correlate not
 A failure shown to a visitor carries this id as its ref — the fatal-error page and the
 plugin-crash box both show it, always, whether or not the log entry got written. The public
 page never says whether logging worked: two different pages would tell a visitor how the site
-is configured. With `app.debug` on, both also say when the entry was not written.
+is configured. With debug mode on (`DJEBEL_APP_DEBUG`), both also say when the entry was not
+written.
 
 `Dj_App_Log::logAppError()` returns a bool: `true` when the entry reached the app error log
 (`app.error_log_file`, or PHP's own log when that setting is blank). `false` when error
@@ -340,11 +404,18 @@ is a `djebel-clear` key, not a core one. Only the rows above are read by the cor
 ## `[plugins]` — plugin settings
 
 Plugin keys are `plugins.<plugin-slug>.<setting>` and belong to the plugin that reads
-them; see [plugin-guide.md](plugin-guide.md). One core-level key applies to any plugin:
+them; see [plugin-guide.md](plugin-guide.md). Two core-level keys apply to any plugin, a dashed
+id included (`djebel-faq.active = 0`):
 
 | Key | What it does |
 |---|---|
-| `plugins.<id>.load_if_url` | Load the plugin only when the request URL matches — the cheapest way to keep a plugin off every other page. Also readable via `cfg()`. |
+| `plugins.<id>.active` | `0` keeps the plugin off. |
+| `plugins.<id>.load_if_url` | Load the plugin only when the request path, without its query string, contains one of the listed paths, `\|`-separated, case-insensitive; an empty part matches nothing. The cheapest way to keep a plugin off every other page. With none set here, `DJEBEL_APP_PLUGINS_<ID>_LOAD_IF_URL` in the environment sets it (the id uppercased, dashes as underscores). |
+
+Which plugins a request leaves off is decided once, before the first plugin folder loads, and
+each one is reported in the loader's `skipped_plugins` with its reason. The
+`app.core.plugins.switched_off` filter gets the last word on that list (options key → reason,
+an id's dashes as underscores); code that hooks it runs before any plugin loads.
 
 ## `[assets]` — site-declared assets
 
@@ -361,7 +432,7 @@ login_css.load_if_url = /login|/register
 
 | Key | What it does |
 |---|---|
-| `<id>.load_if_url` | Render the asset only on a request whose site-relative path contains one of the listed paths, `\|`-separated, case-insensitive. Decided when the page renders, so it follows whatever the request looks like by then. Absent means every page. Same word and the same substring test as `plugins.<id>.load_if_url`; that one is case-sensitive and matches the full request path, web path included. |
+| `<id>.load_if_url` | Render the asset only on a request whose site-relative path contains one of the listed paths, `\|`-separated, case-insensitive. Decided when the page renders, so it follows whatever the request looks like by then. Absent means every page. Same word and the same substring test as `plugins.<id>.load_if_url`; that one matches the request path with the web path included. |
 
 ## `[page_nav]` — navigation
 
@@ -370,8 +441,9 @@ Read as one block by the page layer. Entries are `<id>.title`, `<id>.url`, and
 
 ## Adding a new key
 
-1. Decide the tier. Infrastructure and kill switches → `cfg()`. Anything a site owner
-   should control → Options, bridged to a `cfg()` default.
+1. Decide the tier. A core setting → `cfg()` under `app.core.*`, which a variable, a constant
+   or the site's `[app]` line sets with no extra code. Anything else a site owner controls, under
+   its own section → Options.
 2. Namespace it: `app.core.*` for core subsystems, `app.sys.*` for locations,
    `site.*` / `theme.*` for site identity, `plugins.<slug>.*` for a plugin.
 3. Resolve it **once**, outside any loop, and keep the default in the call rather than

@@ -148,7 +148,8 @@ php-fpm. Rollback = flip back.
 
 One file per environment — no layering, no merge order:
 
-- `DJEBEL_APP_ENV` (or `APP_ENV`) unset → `conf/.env` loads.
+- `DJEBEL_APP_ENV` unset → `conf/.env` loads. The bare `APP_ENV` is not read: another app on
+  the same server may set it for itself.
 - `DJEBEL_APP_ENV=prod` and `conf/.env_prod` exists → **only** `.env_prod` loads
   (it fully replaces `.env`); otherwise `.env` loads.
 

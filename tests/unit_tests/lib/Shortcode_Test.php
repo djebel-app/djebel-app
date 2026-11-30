@@ -4,10 +4,20 @@ use PHPUnit\Framework\TestCase;
 
 class Dj_App_Shortcode_Test extends TestCase 
 {
+    // The request field renderTestForm() shows again, as a form does after a failed post.
+    const TYPED_FIELD = 'dj_app_shortcode_test_typed_text';
+
+    // Past this many calls renderTestForm() throws: a tag that re-enters it then fails its test
+    // instead of looping until PHP's limits end the run.
+    const FORM_CALL_LIMIT = 3;
+
     private $shortcode;
 
     // Counts renderTestCounter() calls so a test can tell one invocation from two.
     private $counter_calls = 0;
+
+    // The registry as the suite had it, core's shortcodes included, so tearDown puts it back.
+    private $saved_shortcodes = [];
 
     public function setUp(): void
     {
@@ -21,6 +31,7 @@ class Dj_App_Shortcode_Test extends TestCase
         }
 
         $this->shortcode = Dj_App_Shortcode::getInstance();
+        $this->saved_shortcodes = $this->shortcode->getShortcodes();
 
         // Add test shortcodes for testing
         $this->shortcode->addShortcode('test_simple', [$this, 'renderTestSimple']);
@@ -28,12 +39,12 @@ class Dj_App_Shortcode_Test extends TestCase
         $this->shortcode->addShortcode('test_output_buffer', [$this, 'renderTestOutputBuffer']);
         $this->shortcode->addShortcode('test_empty', [$this, 'renderTestEmpty']);
         $this->shortcode->addShortcode('test_counter', [$this, 'renderTestCounter']);
+        $this->shortcode->addShortcode('test_form', [$this, 'renderTestForm']);
     }
     
-    public function tearDown(): void 
+    public function tearDown(): void
     {
-        // Clean up shortcodes
-        $this->shortcode->setShortcodes([]);
+        $this->shortcode->setShortcodes($this->saved_shortcodes);
     }
     
     // Test callback methods
@@ -62,6 +73,80 @@ class Dj_App_Shortcode_Test extends TestCase
         return '';
     }
     
+    /**
+     * A form that shows the visitor's typed text again, escaped, and counts its calls.
+     */
+    public function renderTestForm($params = [])
+    {
+        $this->counter_calls++;
+
+        if ($this->counter_calls > self::FORM_CALL_LIMIT) {
+            throw new Dj_App_Exception('The form shortcode was entered again from its own output');
+        }
+
+        $req_obj = Dj_App_Request::getInstance();
+        $typed_text = $req_obj->get(self::TYPED_FIELD);
+        $typed_text_esc = Dj_App_HTML::escHtml($typed_text);
+        $output = "<textarea>{$typed_text_esc}</textarea>";
+
+        return $output;
+    }
+
+    /**
+     * Output with brackets that are not tags, and one tag name inside a script string.
+     */
+    public function renderTestScript($params = [])
+    {
+        return '<script>var first = items[0]; $("a[href^=http]").hide(); var tag = "[test_after_form]";</script>';
+    }
+
+    public function renderTestBracket($params = [])
+    {
+        return 'A[B';
+    }
+
+    /**
+     * Prints how long its `t` param is: what a callback was handed, in a form nothing done to
+     * the page afterwards can change.
+     */
+    public function renderTestParamLength($params = [])
+    {
+        $param_text = empty($params['t']) ? '' : $params['t'];
+        $param_len = strlen($param_text);
+        $output = 'LEN=' . $param_len;
+
+        return $output;
+    }
+
+    /**
+     * A PHP warning becomes an exception, so a test can expect it and has nothing to keep.
+     */
+    public function throwWarning($errno, $errstr)
+    {
+        throw new Dj_App_Exception($errstr);
+    }
+
+    /**
+     * Renders a page while the request carries the given typed text, and takes the text out of
+     * the request again, so no later test reads it.
+     *
+     * @param array $inp_params typed_text, html
+     * @return string the rendered page
+     */
+    public function renderWithTypedText($inp_params = [])
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        try {
+            $req_obj->set(self::TYPED_FIELD, $inp_params['typed_text']);
+            $rendered_html = $this->shortcode->replaceShortCodes($inp_params['html']);
+        } finally {
+            $req_obj->set(self::TYPED_FIELD, null);
+        }
+
+        return $rendered_html;
+    }
+
     /**
      * Test basic shortcode replacement functionality
      */
@@ -447,18 +532,15 @@ class Dj_App_Shortcode_Test extends TestCase
      */
     public function testAddShortcodeInvalidCallback() 
     {
-        // Capture error
-        $errorTriggered = false;
-        set_error_handler(function($errno, $errstr) use (&$errorTriggered) {
-            if (strpos($errstr, 'Invalid callback') !== false) {
-                $errorTriggered = true;
-            }
-        });
+        $this->expectException(Dj_App_Exception::class);
+        $this->expectExceptionMessage('Invalid callback');
         
-        $this->shortcode->addShortcode('invalid_test', 'not_callable');
-        $this->assertTrue($errorTriggered);
-        
-        restore_error_handler();
+        try {
+            set_error_handler([$this, 'throwWarning']);
+            $this->shortcode->addShortcode('invalid_test', 'not_callable');
+        } finally {
+            restore_error_handler();
+        }
     }
     
     /**
@@ -517,6 +599,187 @@ class Dj_App_Shortcode_Test extends TestCase
         $this->assertStringContainsString('PARAMS: content=SIMPLE_SHORTCODE_OUTPUT', $result);
     }
     
+    /**
+     * A tag a visitor types into a form stays text when the form shows it again, even a tag
+     * registered after the form's: otherwise a visitor runs that shortcode with params of their
+     * choosing.
+     */
+    public function testTypedLaterRegisteredTagStaysText()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestWithParams']);
+
+        $render_params = [
+            'typed_text' => '[test_after_form file="../secret"]',
+            'html' => '<html><body>[test_form]</body></html>',
+        ];
+
+        $result = $this->renderWithTypedText($render_params);
+
+        $this->assertStringNotContainsString('PARAMS:', $result);
+        $this->assertEquals('<html><body><textarea>[test_after_form file=&quot;../secret&quot;]</textarea></body></html>', $result);
+    }
+
+    /**
+     * A typed copy of the form's own tag stays text and the form renders once: searched again,
+     * the form's output would enter the form until PHP's limits end the request.
+     */
+    public function testTypedOwnTagRendersTheFormOnce()
+    {
+        $render_params = [
+            'typed_text' => '[test_form]',
+            'html' => '<html><body>[test_form]</body></html>',
+        ];
+
+        $result = $this->renderWithTypedText($render_params);
+
+        $this->assertEquals(1, $this->counter_calls, 'the typed tag must not render the form again');
+        $this->assertEquals('<html><body><textarea>[test_form]</textarea></body></html>', $result);
+    }
+
+    /**
+     * Typed multi-byte text around a tag comes back byte for byte: the brackets are swapped out
+     * and back as bytes, and that must never cut into a character.
+     */
+    public function testTypedMultiByteTextSurvives()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestSimple']);
+
+        $render_params = [
+            'typed_text' => 'Здравей [test_after_form] свят 🙂 [test_form] край',
+            'html' => '<html><body>[test_form]</body></html>',
+        ];
+
+        $result = $this->renderWithTypedText($render_params);
+
+        $this->assertEquals('<html><body><textarea>Здравей [test_after_form] свят 🙂 [test_form] край</textarea></body></html>', $result);
+
+        $is_utf8 = mb_check_encoding($result, 'UTF-8');
+
+        $this->assertTrue($is_utf8);
+    }
+
+    /**
+     * A real shortcode inside the page content still renders: keeping a tag's output out of the
+     * search must not stop [djebel_page_content] from rendering the content's own tags.
+     */
+    public function testShortcodeInPageContentStillRenders()
+    {
+        $page_obj = Dj_App_Page::getInstance();
+
+        $this->assertFalse($page_obj->hasContent(), 'another test left page content behind');
+
+        try {
+            $page_obj->setContent('<h1>Blog</h1>[test_with_params name="real"]');
+            $result = $this->shortcode->replaceShortCodes('<html><body><main>[djebel_page_content]</main></body></html>');
+        } finally {
+            $page_obj->clearContent();
+        }
+
+        $this->assertEquals('<html><body><main><h1>Blog</h1>PARAMS: name=real</main></body></html>', $result);
+    }
+
+    /**
+     * The shape of a contact page: the form sits in the page content, with real tags after it and
+     * in the theme around it. The typed tags stay text and the real ones render.
+     */
+    public function testTypedTagInPageContentFormStaysText()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestWithParams']);
+        $page_obj = Dj_App_Page::getInstance();
+
+        $this->assertFalse($page_obj->hasContent(), 'another test left page content behind');
+
+        $render_params = [
+            'typed_text' => '[test_after_form typed="1"] and [test_form]',
+            'html' => '<html><body>[djebel_page_content]<aside>[test_after_form]</aside></body></html>',
+        ];
+
+        try {
+            $page_obj->setContent('<h1>Contact</h1>[test_form]<p>[test_after_form name="real"]</p>');
+            $result = $this->renderWithTypedText($render_params);
+        } finally {
+            $page_obj->clearContent();
+        }
+
+        $this->assertEquals(1, $this->counter_calls, 'the typed tag must not render the form again');
+        $this->assertStringNotContainsString('typed=1', $result);
+        $this->assertStringContainsString('<textarea>[test_after_form typed=&quot;1&quot;] and [test_form]</textarea>', $result);
+        $this->assertStringContainsString('<p>PARAMS: name=real</p>', $result);
+        $this->assertStringContainsString('<aside>PARAMS:</aside>', $result);
+    }
+
+    /**
+     * With every occurrence rendered on its own, a typed tag still stays text: that mode puts
+     * the output into the page by another route than the default one.
+     */
+    public function testTypedTagStaysTextWithProcessAll()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestSimple']);
+        $options_obj = Dj_App_Options::getInstance();
+        $saved_data = $options_obj->toArray();
+
+        $render_params = [
+            'typed_text' => '[test_after_form] [test_form]',
+            'html' => '<html><body>[test_form] and [test_after_form]</body></html>',
+        ];
+
+        try {
+            $data = $saved_data;
+            $data['app']['shortcodes']['process_all'] = 1;
+            $options_obj->setData($data);
+
+            $result = $this->renderWithTypedText($render_params);
+        } finally {
+            $options_obj->setData($saved_data);
+        }
+
+        $this->assertEquals(1, $this->counter_calls, 'the typed tag must not render the form again');
+        $this->assertEquals('<html><body><textarea>[test_after_form] [test_form]</textarea> and SIMPLE_SHORTCODE_OUTPUT</body></html>', $result);
+    }
+
+    /**
+     * Brackets a tag prints, a script's array index or a selector, reach the page byte for byte,
+     * and a tag name among them is not run.
+     */
+    public function testOutputBracketsReachThePageUnchanged()
+    {
+        $this->shortcode->addShortcode('test_script', [$this, 'renderTestScript']);
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestSimple']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_script]</body></html>');
+        $expected = '<html><body><script>var first = items[0]; $("a[href^=http]").hide(); var tag = "[test_after_form]";</script></body></html>';
+
+        $this->assertEquals($expected, $result);
+    }
+
+    /**
+     * A param that holds an earlier tag's output hands its callback the bracket itself, never
+     * the text that stood in for it while the page was searched.
+     */
+    public function testParamHoldingBracketedOutputReachesItsCallback()
+    {
+        $this->shortcode->addShortcode('test_bracket', [$this, 'renderTestBracket']);
+        $this->shortcode->addShortcode('test_length_after_bracket', [$this, 'renderTestParamLength']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_length_after_bracket t="[test_bracket]"]</body></html>');
+
+        $this->assertEquals('<html><body>LEN=3</body></html>', $result, 'the callback must get A[B, three bytes');
+    }
+
+    /**
+     * A tag's output is not searched even when it only repeats a param: a tag written inside the
+     * param of a tag registered before it comes out as text.
+     */
+    public function testTagRepeatedFromAParamStaysText()
+    {
+        $this->shortcode->addShortcode('test_after_form', [$this, 'renderTestSimple']);
+
+        $result = $this->shortcode->replaceShortCodes('<html><body>[test_with_params t="[test_after_form]"]</body></html>');
+
+        $this->assertStringNotContainsString('SIMPLE_SHORTCODE_OUTPUT', $result);
+        $this->assertStringContainsString('PARAMS: t=[test_after_form', $result);
+    }
+
     /**
      * Test shortcode with special characters in parameters
      */
@@ -806,7 +1069,7 @@ class Dj_App_Shortcode_Test extends TestCase
     }
 
     /**
-     * Test that full replaceShortCodes skips shortcodes inside <pre> blocks
+     * A tag inside a <pre> block comes out escaped, while the same tag outside it renders
      */
     public function testReplaceShortCodesSkipsCodeBlocks()
     {
@@ -821,7 +1084,7 @@ class Dj_App_Shortcode_Test extends TestCase
     }
 
     /**
-     * Test that full replaceShortCodes skips shortcodes inside <code> blocks
+     * A tag inside inline <code> comes out escaped, while the same tag after it renders
      */
     public function testReplaceShortCodesSkipsInlineCode()
     {

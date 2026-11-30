@@ -80,7 +80,7 @@ class Dj_App_Request {
         $this->parseRequest();
 
         // we want to wait until the system plugins have been loaded to parse request
-        Dj_App_Hooks::addAction( 'app.core.plugins.system_loaded', [ $this, 'hookActionsAfterSystemPluginLoaded'] );
+        Dj_App_Hooks::addAction( 'app.core.system_plugins.loaded', [ $this, 'hookActionsAfterSystemPluginLoaded'] );
     }
 
     public function hookActionsAfterSystemPluginLoaded()
@@ -780,6 +780,8 @@ class Dj_App_Request {
     /**
      * Do a redirect without asking too many questions or doing too many regular redirect loop checks. Use wisely.
      * Redirects and exits. Outputs HTML code if there was some output
+     * $params go into the address as query params:
+     * $req_obj->redirectNow('/login', [ 'next' => '/app', ]); // -> /login?next=%2Fapp
      * @param string $url
      * @param array $params
      * @return void
@@ -797,6 +799,10 @@ class Dj_App_Request {
         // Don't do anything for ajax requests
         if (defined('DOING_AJAX') && DOING_AJAX) {
             return;
+        }
+
+        if (!empty($params) && is_array($params)) {
+            $url = static::addQueryParam($params, $url);
         }
 
         $loading_text = "Loading ...";
@@ -837,10 +843,16 @@ CLEAR_AND_REDIRECT_HTML;
 
     /**
      * Smart redirect method. Sends header redirect or HTTP meta redirect.
+     * $params are the query params for the address, plus the force option, which never goes into it:
+     * $req_obj->redirect('/login', [ 'next' => '/app', ]); // -> /login?next=%2Fapp
+     * $req_obj->redirect('/login', [ 'force' => Dj_App_Request::REDIRECT_FORCE, ]);
+     * The older call with the force flag in that slot still works:
+     * $req_obj->redirect('/login', Dj_App_Request::REDIRECT_FORCE);
      * @param string $url
+     * @param array|int $params
      * @return void
      */
-    public function redirect($url = '', $force = self::REDIRECT_DEFAULT) {
+    public function redirect($url = '', $params = []) {
         if (defined('WP_CLI') || empty($url)) {
             // don't do anything if WP-CLI is running.
             return;
@@ -855,6 +867,10 @@ CLEAR_AND_REDIRECT_HTML;
             return;
         }
 
+        // Smart params: an older caller passes its force flag in this slot, which becomes the params array.
+        $redirect_params = is_array($params) ? $params : [ 'force' => $params, ];
+        $force = empty($redirect_params['force']) ? self::REDIRECT_DEFAULT : $redirect_params['force'];
+
         $local_ips = [ '::1', '127.0.0.1' ];
 
         if ($force == self::REDIRECT_DEFAULT
@@ -863,6 +879,15 @@ CLEAR_AND_REDIRECT_HTML;
                 && $_SERVER['REMOTE_ADDR'] == $_SERVER['SERVER_ADDR'])
         ) { // internal req or dev machine
             return;
+        }
+
+        // force decides whether to redirect at all, so it never goes into the address. The params
+        // join the address before the filter, so a listener sees what will actually be sent.
+        $query_params = $redirect_params;
+        unset($query_params['force']);
+
+        if (!empty($query_params)) {
+            $url = static::addQueryParam($query_params, $url);
         }
 
         $url = Dj_App_Hooks::applyFilter( 'app.request.redirect_url', $url );
@@ -890,7 +915,10 @@ CLEAR_AND_REDIRECT_HTML;
             return $req_url;
         }
 
-        $req_url = filter_input(INPUT_SERVER, 'REQUEST_URI', FILTER_SANITIZE_URL);
+        // $_SERVER, not filter_input(INPUT_SERVER): the latter is empty under CGI, FastCGI and the
+        // CLI. The same sanitizer runs on it.
+        $req_url = empty($_SERVER['REQUEST_URI']) ? '' : $_SERVER['REQUEST_URI'];
+        $req_url = filter_var($req_url, FILTER_SANITIZE_URL);
         $req_url = empty($req_url) ? '/' : $req_url;
 
         return $req_url;
@@ -1031,6 +1059,24 @@ CLEAR_AND_REDIRECT_HTML;
         }
 
         return $user_agent;
+    }
+
+    /**
+     * The visitor's IP address. The web server, or the proxy in front of it, puts it in REMOTE_ADDR,
+     * so that is the one value read: a forwarded header is sent by the client and can name any
+     * address. A site whose proxy leaves its own address there supplies the visitor's through the
+     * app.core.request.user_ip filter. The result is validated either way, so '' means no usable
+     * address.
+     * Dj_App_Request::getInstance()->getUserIP();
+     * @return string
+     */
+    public function getUserIP() {
+        $remote_addr = empty($_SERVER['REMOTE_ADDR']) ? '' : $_SERVER['REMOTE_ADDR'];
+        $filtered_ip = Dj_App_Hooks::applyFilter('app.core.request.user_ip', $remote_addr);
+        $valid_ip = filter_var($filtered_ip, FILTER_VALIDATE_IP);
+        $user_ip = empty($valid_ip) ? '' : $valid_ip;
+
+        return $user_ip;
     }
 
     /**
@@ -1223,6 +1269,9 @@ CLEAR_AND_REDIRECT_HTML;
         }
 
         $struct['status'] = !empty($struct['status']); // force bool
+
+        $response_res_obj = $this->getResult();
+        $response_res_obj->status($struct['status']);
 
         if (empty($struct['code'])) {
             unset($struct['code']);
@@ -1468,7 +1517,8 @@ CLEAR_AND_REDIRECT_HTML;
         $keys = (array) $key;
 
         if (empty($url)) {
-            $url = filter_input(INPUT_SERVER, 'REQUEST_URI', FILTER_SANITIZE_URL) ?? '';
+            $req_obj = static::getInstance();
+            $url = $req_obj->getRequestUrl();
         }
 
         $url = strip_tags( $url );
@@ -1937,6 +1987,28 @@ CLEAR_AND_REDIRECT_HTML;
         return $status_code;
     }
 
+    private $response_res_obj = null;
+
+    /**
+     * How the request went, one Result per request, a success until something marks it otherwise.
+     * A failure the response code does not carry, such as a refused sign-in shown as a page or a
+     * JSON answer with status false, is marked here; json() copies its Result's status in. The
+     * shutdown phase hands it to the app/shutdown listeners, which may add their own fields.
+     * Dj_App_Request::getInstance()->getResult();
+     * @return Dj_App_Result
+     */
+    public function getResult()
+    {
+        if (is_null($this->response_res_obj)) {
+            $this->response_res_obj = new Dj_App_Result();
+            $this->response_res_obj->status(true);
+        }
+
+        $response_res_obj = $this->response_res_obj;
+
+        return $response_res_obj;
+    }
+
     /**
      * Outputs all headers to the browser
      *
@@ -1998,13 +2070,6 @@ CLEAR_AND_REDIRECT_HTML;
     }
 
     /**
-     * Outputs headers and then content
-     * Ensures headers are sent before content regardless of when plugins set them
-     *
-     * @param string $content Content to output (uses stored content if not provided)
-     * @return void
-     */
-    /**
      * Resets the one-shot output guard so a test can render output again.
      * @return void
      */
@@ -2013,6 +2078,13 @@ CLEAR_AND_REDIRECT_HTML;
         $this->content_output = false;
     }
 
+    /**
+     * Outputs headers and then content, once per request: a later call prints nothing.
+     * Ensures headers are sent before content regardless of when plugins set them
+     *
+     * @param string $content Content to output (uses stored content if not provided)
+     * @return void
+     */
     public function outputContent($content = '')
     {
         if ($this->content_output) {

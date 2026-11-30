@@ -38,10 +38,14 @@ How to RUN the suites — every flag and invocation form — is in `tests/readme
 **Driving `cfg()` values in a test — the framework way, never raw dotted putenv:**
 - Set values through the CONVENTIONAL uppercase env keys via `Dj_App_Env::set()` —
   `Dj_App_Env::set('DJEBEL_APP_ERROR_LOG_FILE', $file);` (it takes a key => val array too).
-- `cfg()` memoizes each resolved value under the RAW dotted key (`putenv('app.x=...')`),
-  and the raw key is checked FIRST — so a memoized value beats your `DJEBEL_APP_X` var.
+- `cfg()` memoizes each value it resolves from a variable, a constant or its default under the RAW
+  dotted key (`putenv('app.x=...')`), and the raw key is checked FIRST — so a memoized value beats
+  your `DJEBEL_APP_X` var.
   Clear it with the built-in override attrib: `Dj_App_Config::cfg('app.x', '', [ 'override' => 1, ]);`
   (empty value + override REMOVES the raw env key; a non-empty value + override FORCES it).
+- A value from the site's `[app]` section is never memoized: a test sets it with
+  `Dj_App_Options::getInstance()->setData()`, backing the options up in `setUp()` and restoring
+  them in `tearDown()` (see `Config_Test.php`).
 - Do the `Dj_App_Env` backup/restore in `setUp()`/`tearDown()` (see `Env_Test.php` for the
   canonical shape) — never a per-test try/finally getenv/putenv dance.
 - ❌ WRONG: `putenv('app.error_log_file=' . $file)` — drives the internal memoization key
@@ -91,6 +95,7 @@ All tool env vars use the `DJEBEL_APP_TOOL_` prefix followed by the tool name:
 | pkg.php | `DJEBEL_APP_TOOL_PKG_` | `DJEBEL_APP_TOOL_PKG_BUILD_DIR`, `DJEBEL_APP_TOOL_PKG_PHAR_NAME`, `DJEBEL_APP_TOOL_PKG_COMPRESSION_LEVEL`, `DJEBEL_APP_TOOL_PKG_VERBOSE` |
 | bundle.php | `DJEBEL_APP_TOOL_BUNDLE_` | `DJEBEL_APP_TOOL_BUNDLE_TARGET_DIR`, `DJEBEL_APP_TOOL_BUNDLE_COMPRESSION_LEVEL`, `DJEBEL_APP_TOOL_BUNDLE_VERBOSE` |
 | release.php | `DJEBEL_APP_TOOL_RELEASE_` | `DJEBEL_APP_TOOL_RELEASE_PLUGIN_DIR`, `DJEBEL_APP_TOOL_RELEASE_THEME_DIR`, `DJEBEL_APP_TOOL_RELEASE_BUILD_DIR`, `DJEBEL_APP_TOOL_RELEASE_DRY_RUN` |
+| testing/run.php | `DJEBEL_APP_TOOL_TESTING_` | `DJEBEL_APP_TOOL_TESTING_FILES` (the entry files it hands its bootstrap) |
 
 Pattern: `DJEBEL_APP_TOOL_{TOOL_NAME}_{VARIABLE}`
 
@@ -564,11 +569,13 @@ Rule 24 ("call utilities directly - NO wrapper methods!") forbids *creating* new
 forwarding wrappers. It does NOT mean bypassing a convenience method that already
 exists on the object that holds the data.
 
-Speed is not a reason to nest. Measured on Linux (php 8.3, opcache, 200k iterations
-x 9 reps, comparing minimums): `get()` alone 5,260 ns, nested form 5,333 ns,
-convenience method 5,360 ns. The method costs ~27 ns (one call frame, ~0.5%) and
-~97% of the total sits inside `get()` — dot-notation string parsing plus 4
-`applyFilter` dispatches per lookup. Optimize `get()`, not the call shape.
+Speed is not a reason to nest. Measured 2026-11-30 in Docker (php 8.3, opcache, 200k
+iterations x 9 rounds, minimums, seven passes on a busy machine): `get()` alone 2.0 µs, nested
+form 2.1 µs, convenience method 2.2 µs. The three stay within about 10% of each other in six of
+the seven passes and swap places between them, so the extra call frame is lost in the noise.
+`get()` remembers each key's parse, so about half of a lookup (49-55% in every pass) is its 4
+`applyFilter` dispatches, two of them under a name built per key. Optimize `get()`, not the call
+shape.
 
 Use the `$default` param for "on unless the site says otherwise" — it distinguishes
 an ABSENT key from an explicit `0`, which `get()` alone cannot (both come back falsy).
@@ -886,7 +893,7 @@ This is **Djebel**, a PHP-based CMS framework (v0.0.1) with a plugin-based archi
 **Configuration System** (`Dj_App_Config`):
 - Environment variable management with fallback support
 - Supports nested configuration keys (e.g., `app.sys.app_base_dir`)
-- Auto-formats keys to uppercase with `DJEBEL_` prefix
+- Auto-formats keys to uppercase under the `DJEBEL_APP_` prefix every djebel env var carries
 - System variable replacement (e.g., `{home}` expansion)
 
 **Hook System** (`src/core/lib/hooks.php`):
@@ -943,14 +950,20 @@ tests/                # PHPUnit test suite
 ### Configuration Management
 
 The system uses a cascading configuration approach:
-1. Environment variables (with `DJEBEL_` prefix)
+1. Environment variables (with the `DJEBEL_APP_` prefix)
 2. PHP constants
-3. Default values
-4. Hook filters for dynamic modification
+3. For a key under `app.` read after `app.ini` loads, its `[app]` line, the key without `core.`
+   (`app.core.load_libs` is `[app] load_libs`); `docs/developers/config.md`
+4. Default values
+5. Hook filters for dynamic modification
 
 Key configuration points:
-- `app.debug`: Debug mode toggle
-- `app.core.plugins.load_plugins`: Plugin system toggle
+- `DJEBEL_APP_DEBUG`: debug mode, read as an on/off word; code asks `Dj_App_Env::isDebug()`
+- `app.core.run`: off = core only, no plugin and no page (tests, tools); off wins over headless
+- `app.core.headless`: on = plugins load and nothing is served (an API, a worker);
+  `app.core.init` fires, then `app.core.headless.init`; code asks `Dj_App_Env::isHeadless()`
+  (`docs/developers/config.md`)
+- the `app.core.plugins.load_plugins` filter: plugin system toggle; a filter only, no config key
 - `app.core.load_lib_loader`: make the on-demand lib loader (`Dj_App_Lib`) available (`[app] load_lib_loader`)
 - `app.core.load_libs`: eager-load libs at bootstrap — `1`/`true`/`*` = every lib, or a list of ids/globs like `orbisius*` (`[app] load_libs`)
 - `app.core.theme.load_theme`: Theme system toggle
@@ -958,7 +971,7 @@ Key configuration points:
 - `app.core.assets.load`: load the asset queue (`Dj_App_Assets`) so plugins/themes can
   register CSS/JS in one call (default on)
 - `app.core.assets.use_min`: serve `name.min.js` / `name.min.css` when one sits beside the
-  file a plugin registered (`[app] core.assets.use_min`). Defaults to `Dj_App_Env::isLive()`,
+  file a plugin registered (`[app] assets.use_min`). Defaults to `Dj_App_Env::isLive()`,
   which is TRUE on staging as well as live; `app.core.assets.filter.use_min` gets the last
   word and runs per asset. Only js/css are probed, and only on a file already found
 - `app.core.cache_method`: how `Dj_App_Cache` encodes its files, `php_serialize` (default) or

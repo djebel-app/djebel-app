@@ -1107,7 +1107,7 @@ Tier 2  Global ns      djebel-plugin-<name>    text_domain, CSS/JS classes+ids, 
 Tier 3  Hooks          app.plugin.<name>.*     already under app.plugin. -> bare <name>
                                                 e.g. app.plugin.contact.*
 
-djebel- is ONLY for official plugins/themes approved by the framework's author. Every other
+djebel- is ONLY for official plugins/themes published by the djebel maintainers. Every other
 one uses its OWNER's prefix, never the word plugin/theme:  <owner>-<name> at every tier, e.g. orbisius-dl
 Themes (same 2 tiers):                 djebel-<name>        dir, theme_uri, theme_id, data subdir
                                        djebel-theme-<name>  text_domain, CSS/JS, ids
@@ -1385,9 +1385,7 @@ When removing or changing functionality (AFTER user explicitly approves):
  */
 public function generatePostUrl($params) {
     // Log deprecation warning in debug mode
-    $app_debug = Dj_App_Config::cfg('app.debug', false);
-
-    if (Dj_App_Util::isEnabled($app_debug)) {
+    if (Dj_App_Env::isDebug()) {
         trigger_error('generatePostUrl() is deprecated, use generateContentUrl()', E_USER_DEPRECATED);
     }
 
@@ -1470,9 +1468,7 @@ error_log('[Djebel Static Content] Failed to read file: ' . $file . ' - ' . $err
 error_log('[Djebel Markdown] Parse error in file: ' . $file . ' at line: ' . $line);
 
 // For debug mode, provide more detail
-$app_debug = Dj_App_Config::cfg('app.debug', false);
-
-if (Dj_App_Util::isEnabled($app_debug)) {
+if (Dj_App_Env::isDebug()) {
     $params_dump = print_r($params, true);
     error_log('[DEBUG] Cache miss for key: ' . $cache_key . ' params: ' . $params_dump);
 }

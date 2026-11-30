@@ -1421,6 +1421,54 @@ class Dj_App_Hooks_Test extends TestCase {
         $this->assertCount(1, self::$deferred_call_log);
     }
 
+    public static $shutdown_ctx_log = [];
+
+    public static function recordShutdownCtx($ctx = []) {
+        self::$shutdown_ctx_log[] = $ctx;
+    }
+
+    /**
+     * Pins what a shutdown listener learns about the request: the request's own Result, whatever
+     * was marked on it, and the response code, with a code of 400 or more turning it false. The
+     * Result and the code are put back afterwards, since the request object lives for the run.
+     */
+    public function testShutdownActionGetsTheRequestResult() {
+        $req_obj = Dj_App_Request::getInstance();
+        $response_res_obj = $req_obj->getResult();
+        self::$shutdown_ctx_log = [];
+
+        try {
+            $response_res_obj->status(true);
+            $req_obj->setResponseCode(204);
+            Dj_App_Hooks::addShutdownAction(['Dj_App_Hooks_Test', 'recordShutdownCtx'], 50);
+            $this->simulateShutdown();
+            $success_ctx = self::$shutdown_ctx_log[0];
+            $success_status = $success_ctx['res_obj']->status();
+
+            $response_res_obj->status(false);
+            Dj_App_Hooks::addShutdownAction(['Dj_App_Hooks_Test', 'recordShutdownCtx'], 50);
+            $this->simulateShutdown();
+            $marked_status = self::$shutdown_ctx_log[1]['res_obj']->status();
+
+            $response_res_obj->status(true);
+            $req_obj->setResponseCode(500);
+            Dj_App_Hooks::addShutdownAction(['Dj_App_Hooks_Test', 'recordShutdownCtx'], 50);
+            $this->simulateShutdown();
+            $error_ctx = self::$shutdown_ctx_log[2];
+            $error_status = $error_ctx['res_obj']->status();
+        } finally {
+            $response_res_obj->status(true);
+            $req_obj->setResponseCode(204);
+        }
+
+        $this->assertSame($response_res_obj, $success_ctx['res_obj'], 'the request\'s own Result');
+        $this->assertTrue($success_status);
+        $this->assertSame(204, $success_ctx['http_code']);
+        $this->assertFalse($marked_status, 'a failure marked on the Result reaches the listener');
+        $this->assertFalse($error_status, 'an error code turns the Result false');
+        $this->assertSame(500, $error_ctx['http_code']);
+    }
+
     public function testMultipleShutdownActionsAllRun() {
         self::$deferred_call_log = [];
 

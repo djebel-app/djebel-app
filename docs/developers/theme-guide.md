@@ -46,8 +46,8 @@ Name the element by its role, never by an abbreviation:
 
 ## Official themes and everyone else's
 
-The `djebel-` prefix is reserved for **official** themes, approved by the author of the
-framework; they live at https://github.com/djebel-app-themes/. Any other theme never takes a `djebel-` name — it carries its owner's prefix the
+The `djebel-` prefix is for **official** themes ONLY — the ones the djebel maintainers
+publish; they live at https://github.com/djebel-app-themes/. Any other theme never takes a `djebel-` name — it carries its owner's prefix the
 same way a non-official plugin does: dir, `text_domain` and CSS prefix `<owner>-<name>`,
 with no `theme` in the name. (See the official plugins section in
 [plugin-guide.md](plugin-guide.md).)
@@ -88,7 +88,11 @@ and never hard-codes content.
 A theme may register its own shortcodes from `functions.php` (see the section below for
 enabling it) for composite blocks the markup can't express statically. Gotcha: a shortcode
 renderer's OUTPUT is never re-scanned for shortcodes — don't emit `[...]` tags from a
-renderer; keep plugin shortcodes literal in the template markup.
+renderer; keep plugin shortcodes literal in the template markup. That holds for text a visitor
+typed too: a form drawn by a shortcode's renderer can show it again, and a `[tag]` in it stays
+text. Nothing else is kept out of the search: the template's own markup, page content a plugin
+sets and whatever is printed while the page content renders are all searched. So a typed value
+is printed from a shortcode's renderer, never from a template or a page-content listener.
 
 ## `functions.php` is OPT-IN — a theme that ships one will fatal without it
 
@@ -175,6 +179,39 @@ public function filterHtmlLang($buff, $ctx = [])
     return $buff;
 }
 ```
+
+## Error pages
+
+A plugin or a theme that finds the address names nothing it can show marks the page as an error:
+
+```php
+$page_obj = Dj_App_Page::getInstance();
+
+$error_params = [
+    'code' => 404,
+];
+
+$page_obj->setError($error_params);
+```
+
+`code` is any HTTP error code from 400 to 599. `title` and `msg` are optional text for the visitor;
+without them the visitor reads a default for the code. The response answers with the code, and
+`getError()` returns what was set.
+
+Core marks a 404 by itself when no plugin content, page file or template serves the address. The
+theme's `index.php` serves only the home page: it is already rendering, so it never counts as the
+page for another address.
+
+What the visitor sees, first match wins:
+
+1. Content a plugin set with `setContent()`, under the error's code.
+2. The theme's own page for the code: `pages/404.php` for a 404, `pages/503.php` for a 503, inside
+   the theme's layout. The `app.themes.error_page_file` filter can name another file; its context
+   carries `code`.
+3. Djebel's own page, when the theme has none. It replaces the whole theme page, so the page the
+   address would normally get never goes out under an error code.
+
+A theme needs no error page at all; djebel's page is the default.
 
 ## Legacy themes (migrate later)
 
