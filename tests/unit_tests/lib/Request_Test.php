@@ -818,6 +818,44 @@ class Dj_App_Request_Test extends TestCase
     }
 
     /**
+     * Pins that an int default is enough to get an int back, so a read needs no type flag: a
+     * number sent as text, a missing field, text that is not a number and a value with markup
+     * after its digits all come back as ints. A text default and a named type keep deciding.
+     */
+    public function testGetIntDefaultReturnsAnInt()
+    {
+        $req_obj = new Dj_App_Request();
+        $req_obj->set('count', '42');
+        $req_obj->set('word', 'abc');
+        $req_obj->set('quoted', '12" onclick="x');
+        $req_obj->set('price', '19.99');
+
+        $count_val = $req_obj->get('count', 0);
+
+        $this->assertSame(42, $count_val);
+
+        $missing_val = $req_obj->get('missing', 7);
+
+        $this->assertSame(7, $missing_val);
+
+        $word_val = $req_obj->get('word', 0);
+
+        $this->assertSame(0, $word_val);
+
+        $quoted_val = $req_obj->get('quoted', 0);
+
+        $this->assertSame(12, $quoted_val);
+
+        $text_default_val = $req_obj->get('count', '0');
+
+        $this->assertSame('42', $text_default_val);
+
+        $float_val = $req_obj->get('price', 0, Dj_App_Request::FLOAT);
+
+        $this->assertSame(19.99, $float_val);
+    }
+
+    /**
      * url() prepends the web path to a module path on a subdir mount.
      */
     public function testUrlPrependsWebPathForSubdir()

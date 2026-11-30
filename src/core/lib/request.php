@@ -509,7 +509,11 @@ class Dj_App_Request {
      * $req_obj->get();
      * check for multiple fields and return when once matches.
      * ->get('contact_form_msg|msg|message')
+     * The default states the type that comes back: ->get('page', 1) returns an int,
+     * ->get('tags', []) an array.
      * @param string $key
+     * @param mixed $default
+     * @param int $force_type self::INT, self::FLOAT; a type named here wins over the default's
      * @return mixed
      */
     public function get( $key = '', $default = '', $force_type = 0 ) {
@@ -552,7 +556,9 @@ class Dj_App_Request {
         // Ahead of the casts: the trim hands back text, so after them a number would be a string again.
         $val = Dj_App_String_Util::trim($val);
 
-        if ( $force_type & self::INT ) {
+        // An int default asks for an int back, so a caller needs no flag. Only a read that names
+        // no type is inferred: get('price', 0, self::FLOAT) stays a float.
+        if ( ( $force_type & self::INT ) || ( empty($force_type) && is_int($default) ) ) {
             $val = intval($val);
 
             if ( $val == 0 && $force_type & self::EMPTY_STR ) {
