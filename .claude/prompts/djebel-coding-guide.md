@@ -1384,11 +1384,8 @@ When removing or changing functionality (AFTER user explicitly approves):
  * @deprecated since 2.0.0, use generateContentUrl() instead
  */
 public function generatePostUrl($params) {
-    // Log deprecation warning in debug mode, which only DJEBEL_APP_DEBUG turns on
-    $cfg_attribs = [ 'prefixed_only' => 1, ];
-    $app_debug = Dj_App_Config::cfg('app.debug', false, $cfg_attribs);
-
-    if (Dj_App_Util::isEnabled($app_debug)) {
+    // Log deprecation warning in debug mode
+    if (Dj_App_Env::isDebug()) {
         trigger_error('generatePostUrl() is deprecated, use generateContentUrl()', E_USER_DEPRECATED);
     }
 
@@ -1470,11 +1467,8 @@ error_log('[Djebel Static Content] Failed to read file: ' . $file . ' - ' . $err
 // Include context
 error_log('[Djebel Markdown] Parse error in file: ' . $file . ' at line: ' . $line);
 
-// For debug mode, provide more detail; only DJEBEL_APP_DEBUG turns it on
-$cfg_attribs = [ 'prefixed_only' => 1, ];
-$app_debug = Dj_App_Config::cfg('app.debug', false, $cfg_attribs);
-
-if (Dj_App_Util::isEnabled($app_debug)) {
+// For debug mode, provide more detail
+if (Dj_App_Env::isDebug()) {
     $params_dump = print_r($params, true);
     error_log('[DEBUG] Cache miss for key: ' . $cache_key . ' params: ' . $params_dump);
 }

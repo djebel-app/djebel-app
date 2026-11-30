@@ -18,7 +18,6 @@ class Dj_App_Plugins_Test extends TestCase {
 
         // cfg() memoizes resolved values under the RAW dotted key — drop those so each test
         // resolves fresh through the conventional env keys it sets.
-        Dj_App_Config::cfg('app.debug', '', [ 'override' => 1, ]);
         Dj_App_Config::cfg('app.error_log_file', '', [ 'override' => 1, ]);
     }
 
@@ -31,7 +30,6 @@ class Dj_App_Plugins_Test extends TestCase {
         $error_log_file = $this->backup_error_log_file === false ? null : $this->backup_error_log_file;
         Dj_App_Env::set('DJEBEL_APP_ERROR_LOG_FILE', $error_log_file);
 
-        Dj_App_Config::cfg('app.debug', '', [ 'override' => 1, ]);
         Dj_App_Config::cfg('app.error_log_file', '', [ 'override' => 1, ]);
 
         $options_obj = Dj_App_Options::getInstance();

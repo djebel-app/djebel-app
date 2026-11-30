@@ -29,7 +29,7 @@ if (Dj_App_Env::isCli()) {
 }
 
 $app_conf_dir = Dj_App_Util::getCoreConfDir();
-$config_env_file = Dj_App_Config::cfg('env_file', $app_conf_dir . '/.env');
+$config_env_file = Dj_App_Config::cfg('app.env_file', $app_conf_dir . '/.env');
 
 // Env specific conf? One file per env: .env_<env> fully replaces .env when it exists.
 $app_env = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV');
@@ -329,9 +329,10 @@ class Dj_App_Config {
     /**
      * Reads a config value from the environment or a constant, else $fallback_val. For
      * app.core.foo it tries the env var app.core.foo, then DJEBEL_APP_CORE_FOO from the env, then
-     * the constant DJEBEL_APP_CORE_FOO, then the bare APP_CORE_FOO from the env, then the constant
-     * APP_CORE_FOO. Every djebel name starts with DJEBEL_APP_: env_file is read as
-     * DJEBEL_APP_ENV_FILE, and a key given as DJEBEL_APP_FOO is not prefixed again.
+     * the constant DJEBEL_APP_CORE_FOO. Every djebel name starts with DJEBEL_APP_: db_prefix is
+     * read as DJEBEL_APP_DB_PREFIX, and a key given as DJEBEL_APP_FOO is not prefixed again. Only a
+     * key outside djebel's names, such as api.dev_url, then falls back to its bare name,
+     * API_DEV_URL, from the env, then as a constant.
      * The value it settles on passes through replaceSystemVars() and the
      * app.core.cfg filter, and is kept in the env var app.core.foo for the next call.
      * There could be serialized env values, but we'll not handle that here.
@@ -339,8 +340,7 @@ class Dj_App_Config {
      * @param string $key
      * @param mixed $fallback_val
      * @param array $attribs override: 1 puts $fallback_val in place of a value found in the env,
-     *              and an empty $fallback_val removes the kept one; prefixed_only: 1 reads only
-     *              the DJEBEL_APP_ name, env then constant, for a key no other app may steer
+     *              and an empty $fallback_val removes the kept one
      * @return string
      */
     public static function cfg($key, $fallback_val = '', $attribs = [])
@@ -357,26 +357,23 @@ class Dj_App_Config {
         }
 
         try {
-            $is_prefixed_only = !empty($attribs['prefixed_only']);
-
-            // The key as given holds what an earlier call kept, so a repeated read stops here. A
-            // prefixed_only read skips it, because a read without the flag may have kept a bare
-            // name's value there.
-            if ($is_prefixed_only) {
-                $val = false;
-            } else {
-                $val = getenv($key);
-            }
+            // The key as given holds what an earlier call kept, so a repeated read stops here.
+            $val = getenv($key);
 
             if ($val === false) {
                 // Every djebel name starts with DJEBEL_APP_: a key under app. gets only the DJEBEL_,
                 // any other key gets both parts, and a key that has the whole prefix keeps it as it is.
+                // Only a key outside djebel's names may fall back to its bare name: a bare APP_ name
+                // is one other software on the same server sets for itself.
                 if (strncmp($key_fmt, 'APP_', 4) == 0) {
                     $app_key_fmt = 'DJEBEL_' . $key_fmt;
+                    $can_read_bare_name = false;
                 } elseif (strncmp($key_fmt, 'DJEBEL_APP_', 11) == 0) {
                     $app_key_fmt = $key_fmt;
+                    $can_read_bare_name = false;
                 } else {
                     $app_key_fmt = 'DJEBEL_APP_' . $key_fmt;
+                    $can_read_bare_name = true;
                 }
 
                 $val = getenv($app_key_fmt);
@@ -385,12 +382,8 @@ class Dj_App_Config {
             if ($val === false) {
                 $is_app_const = defined($app_key_fmt);
 
-                // The bare name, APP_DEBUG for app.debug, is the last resort, read only while no
-                // DJEBEL_APP_ name is set, env or constant: another app on the same server may set
-                // it for its own use.
-                $is_bare_name_read = !$is_app_const && !$is_prefixed_only;
-
-                if ($is_bare_name_read) {
+                // A DJEBEL_APP_ constant outranks the bare name in the env.
+                if ($can_read_bare_name && !$is_app_const) {
                     $val = getenv($key_fmt);
                 }
             }
@@ -408,7 +401,7 @@ class Dj_App_Config {
             } else {
                 if ($is_app_const) {
                     $val = constant($app_key_fmt);
-                } elseif ($is_bare_name_read && defined($key_fmt)) {
+                } elseif ($can_read_bare_name && defined($key_fmt)) {
                     $val = constant($key_fmt);
                 }
 
@@ -656,10 +649,7 @@ class Dj_App_Bootstrap {
      */
     public static function renderErrorPage($params = []) {
         $exception = empty($params['exception']) ? null : $params['exception'];
-
-        // Only djebel's own name may show internals: other apps set APP_DEBUG for themselves.
-        $cfg_attribs = [ 'prefixed_only' => 1, ];
-        $is_dev = Dj_App_Config::cfg('app.debug', false, $cfg_attribs);
+        $is_debug = Dj_App_Env::isDebug();
 
         // Discard any partially rendered output so the error page renders alone.
         while (ob_get_level() > 0) {
@@ -670,7 +660,7 @@ class Dj_App_Bootstrap {
 
         // The raw message can leak internals (SQL, dirs) — the public page shows a
         // generic line; the real message is in the log and on the dev page.
-        $display_msg = empty($is_dev) ? 'Something went wrong.' : $params['message'];
+        $display_msg = empty($is_debug) ? 'Something went wrong.' : $params['message'];
         $echo_prefix = empty($exception) ? 'Djebel Fatal Error: ' : 'Djebel Error: ';
 
         // Every visitor gets a ref to quote when reporting the failure. Whether the entry
@@ -715,7 +705,7 @@ class Dj_App_Bootstrap {
 
         $content .= sprintf("<div class='djebel-app-error-message'>Ref: %s</div>\n", $req_id_esc);
 
-        if ($is_dev) {
+        if ($is_debug) {
             // label => value; every row renders through the ONE format below. A fatal
             // carries no class or code, so those rows only exist for an exception.
             $detail_rows = [];

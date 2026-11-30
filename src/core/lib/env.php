@@ -151,6 +151,20 @@ class Dj_App_Env {
     }
 
     /**
+     * Returns true when DJEBEL_APP_DEBUG is on, read as an on/off word (1, true, yes, on, enabled);
+     * a word it does not know answers false. Debug mode shows visitors file names, traces and
+     * crash messages, so only djebel's own variable turns it on, never a bare APP_DEBUG.
+     * Dj_App_Env::isDebug();
+     * @return bool
+     */
+    public static function isDebug() {
+        $debug = Dj_App_Config::cfg('DJEBEL_APP_DEBUG', false);
+        $is_debug = !empty($debug) && Dj_App_Util::isEnabled($debug);
+
+        return $is_debug;
+    }
+
+    /**
      * Returns true if the script runs as a web request.
      * Dj_App_Env::isWebRequest();
      * @return bool

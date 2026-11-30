@@ -49,17 +49,18 @@ key with no entry there is env/constant only.
 1. `getenv('app.core.foo')` — the raw key
 2. `getenv('DJEBEL_APP_CORE_FOO')` — non-word chars to `_`, uppercased, under the `DJEBEL_APP_`
    prefix every djebel name carries: a key under `app.` gets `DJEBEL_`, any other key the whole
-   prefix (`env_file` is read as `DJEBEL_APP_ENV_FILE`), and a key given as `DJEBEL_APP_FOO` is
-   used as it is
+   prefix (`db_prefix` is read as `DJEBEL_APP_DB_PREFIX`), and a key given as `DJEBEL_APP_FOO`
+   is used as it is
 3. `constant('DJEBEL_APP_CORE_FOO')`
-4. `getenv('APP_CORE_FOO')`, then `constant('APP_CORE_FOO')` — the bare name, read only while
-   no `DJEBEL_APP_` name is set, env or constant
+4. only for a key outside djebel's names, such as `api.dev_url`: the bare name,
+   `getenv('API_DEV_URL')`, then `constant('API_DEV_URL')`, read only while no `DJEBEL_APP_`
+   name is set, env or constant
 5. the `$default` argument
 
-The bare name comes last because another app on the same server may set it for itself:
-`APP_DEBUG`, `APP_ENV` and `DB_PREFIX` are common names. A key no other app may steer is read
-with `[ 'prefixed_only' => 1, ]` in the third argument, which skips the raw key and the bare
-name and reads only the `DJEBEL_APP_` name, env then constant; debug mode is read that way.
+A key under `app.`, or one given by its full `DJEBEL_APP_` name, never falls back to its bare
+name: `APP_DEBUG`, `APP_ENV` and `APP_SITE_ROOT_DIR` are names other software on the same server
+sets for itself. Debug mode is asked through `Dj_App_Env::isDebug()`, which reads
+`DJEBEL_APP_DEBUG` by its full name.
 
 The resolved value passes through `replaceSystemVars()` and the `app.core.cfg` filter,
 then is written back to the environment so later reads in the same request are cheap.
@@ -105,7 +106,7 @@ Resolved before anything else loads; override only when relocating the install.
 | `app.sys.plugins.shared_plugins_dir` | *(unset)* |
 | `app_doc_root_dir` | detected document root |
 | `app_site_root_dir` | detected site root |
-| `env_file` | `<conf dir>/.env` |
+| `app.env_file` | `<conf dir>/.env` |
 
 ## `app.core.*` — core subsystem toggles
 
@@ -276,7 +277,7 @@ again as JSON. After a switch back, its JSON entries keep working until they exp
 
 | Key | Default | What it does |
 |---|---|---|
-| `app.debug` | `false` | Debug mode: the error page and the plugin crash box show their details. Read only from `DJEBEL_APP_DEBUG`, env or constant; the bare `APP_DEBUG` is a name other apps set for themselves. |
+| `DJEBEL_APP_DEBUG` | `false` | Debug mode: the error page and the plugin crash box show their details. Code asks `Dj_App_Env::isDebug()`, which reads it as an on/off word, env or constant; the bare `APP_DEBUG` is a name other apps set for themselves and is never read. |
 | `app.error_logging` | `true` | Write PHP errors to a log. |
 | `app.error_log_file` | *(derived)* | Where those errors go. |
 | `app.request.finish_request_time_limit` | `120` | Seconds allowed for post-response work after the client is released. |
@@ -335,7 +336,8 @@ Resolved once per run — an id that changed halfway through would correlate not
 A failure shown to a visitor carries this id as its ref — the fatal-error page and the
 plugin-crash box both show it, always, whether or not the log entry got written. The public
 page never says whether logging worked: two different pages would tell a visitor how the site
-is configured. With `app.debug` on, both also say when the entry was not written.
+is configured. With debug mode on (`DJEBEL_APP_DEBUG`), both also say when the entry was not
+written.
 
 `Dj_App_Log::logAppError()` returns a bool: `true` when the entry reached the app error log
 (`app.error_log_file`, or PHP's own log when that setting is blank). `false` when error

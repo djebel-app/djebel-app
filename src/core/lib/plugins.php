@@ -339,10 +339,7 @@ class Dj_App_Plugins {
                 if ($plugin_crashed && empty($params['is_headless'])) {
                     $plugin_id_esc = dj_esc_html($plugin_id);
 
-                    // Only djebel's own name may show a crash message: other apps set APP_DEBUG
-                    // for themselves.
-                    $cfg_attribs = [ 'prefixed_only' => 1, ];
-                    $is_debug = Dj_App_Config::cfg('app.debug', false, $cfg_attribs);
+                    $is_debug = Dj_App_Env::isDebug();
 
                     if (empty($is_debug)) {
                         // The same sentence whether or not the entry was written: a visitor

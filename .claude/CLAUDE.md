@@ -950,7 +950,7 @@ The system uses a cascading configuration approach:
 4. Hook filters for dynamic modification
 
 Key configuration points:
-- `app.debug`: Debug mode toggle
+- `DJEBEL_APP_DEBUG`: debug mode, read as an on/off word; code asks `Dj_App_Env::isDebug()`
 - `app.core.run`: off = core only, no plugin and no page (tests, tools); off wins over headless
 - `app.core.headless`: on = plugins load and nothing is served (an API, a worker);
   `app.core.init` fires, then `app.core.headless.init`; code asks `Dj_App_Env::isHeadless()`

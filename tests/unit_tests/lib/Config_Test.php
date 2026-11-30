@@ -11,22 +11,21 @@ class Dj_App_Config_Test extends TestCase
 {
     // The env names the cfg() cases set, and the keys whose value cfg() keeps in the env.
     const CFG_ENV_NAMES = [
-        'APP_DJ_TEST_CFG_ORDER',
+        'DJ_TEST_CFG_ORDER',
         'DJEBEL_APP_DJ_TEST_CFG_ORDER',
-        'APP_DJ_TEST_CFG_BARE',
-        'APP_DJ_TEST_CFG_PREFIXED',
-        'DJEBEL_APP_DJ_TEST_CFG_PREFIXED',
+        'DJ_TEST_CFG_BARE',
+        'APP_DJ_TEST_CFG_OWN',
         'DJEBEL_APP_DJ_TEST_CFG_FILTER',
-        'APP_DJ_TEST_CFG_CONST',
+        'DJ_TEST_CFG_CONST',
         'DJEBEL_APP_DJ_TEST_CFG_OUTSIDE',
         'DJEBEL_DJ_TEST_CFG_OLD',
         'DJEBEL_APP_DJ_TEST_CFG_GIVEN',
     ];
 
     const CFG_KEYS = [
-        'app.dj_test_cfg_order',
-        'app.dj_test_cfg_bare',
-        'app.dj_test_cfg_prefixed',
+        'dj_test_cfg_order',
+        'dj_test_cfg_bare',
+        'app.dj_test_cfg_own',
         'app.dj_test_cfg_filter',
         'dj_test_cfg_outside',
         'dj_test_cfg_old',
@@ -104,69 +103,61 @@ class Dj_App_Config_Test extends TestCase
     }
 
     /**
-     * Pins that a DJEBEL_ name outranks the bare one: another app on the same server may set the
-     * bare name for itself, and djebel follows its own when both are there.
+     * Pins that for a key outside djebel's names the DJEBEL_APP_ name outranks the bare one, when
+     * both are set.
      */
     public function testCfgPrefersTheDjebelNameOverTheBareOne()
     {
         $env_vars = [
-            'APP_DJ_TEST_CFG_ORDER' => 'bare_val',
+            'DJ_TEST_CFG_ORDER' => 'bare_val',
             'DJEBEL_APP_DJ_TEST_CFG_ORDER' => 'djebel_val',
         ];
 
         Dj_App_Env::set($env_vars);
 
-        $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_order');
+        $cfg_val = Dj_App_Config::cfg('dj_test_cfg_order');
 
         $this->assertEquals('djebel_val', $cfg_val);
     }
 
     /**
-     * Pins that the bare name still answers when no DJEBEL_ name is set, so a site that sets its
-     * own keys by their bare name keeps working.
+     * Pins that a key outside djebel's names still falls back to its bare name, so a site that
+     * sets its own keys that way, such as API_DEV_URL, keeps working.
      */
     public function testCfgReadsTheBareNameAsTheLastResort()
     {
-        Dj_App_Env::set('APP_DJ_TEST_CFG_BARE', 'bare_val');
+        Dj_App_Env::set('DJ_TEST_CFG_BARE', 'bare_val');
 
-        $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_bare', 'fallback_val');
+        $cfg_val = Dj_App_Config::cfg('dj_test_cfg_bare', 'fallback_val');
 
         $this->assertEquals('bare_val', $cfg_val);
     }
 
     /**
-     * Pins that a DJEBEL_ constant outranks a bare name set in the env, the order the docs give.
+     * Pins that a DJEBEL_APP_ constant outranks a bare name set in the env, the order the docs give.
      */
     public function testCfgPrefersTheDjebelConstantOverTheBareEnvName()
     {
         $is_const_defined = define('DJEBEL_APP_DJ_TEST_CFG_CONST', 'const_val');
-        Dj_App_Env::set('APP_DJ_TEST_CFG_CONST', 'bare_val');
+        Dj_App_Env::set('DJ_TEST_CFG_CONST', 'bare_val');
 
-        $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_const');
+        $cfg_val = Dj_App_Config::cfg('dj_test_cfg_const');
 
         $this->assertTrue($is_const_defined, 'the constant was defined');
         $this->assertEquals('const_val', $cfg_val);
     }
 
     /**
-     * Pins that a prefixed_only read never takes the bare name, not even the value an earlier read
-     * without the flag kept: that is what keeps another app's APP_DEBUG off the error page.
+     * Pins that a key under app. never falls back to its bare name: a bare APP_ name, such as
+     * APP_DEBUG or APP_SITE_ROOT_DIR, is one other software on the same server sets for itself.
      */
-    public function testCfgPrefixedOnlySkipsTheBareName()
+    public function testCfgNeverReadsTheBareNameOfADjebelKey()
     {
-        Dj_App_Env::set('APP_DJ_TEST_CFG_PREFIXED', 'bare_val');
+        Dj_App_Env::set('APP_DJ_TEST_CFG_OWN', 'bare_val');
 
-        $cfg_attribs = [ 'prefixed_only' => 1, ];
-        $kept_val = Dj_App_Config::cfg('app.dj_test_cfg_prefixed');
-        $prefixed_val = Dj_App_Config::cfg('app.dj_test_cfg_prefixed', 'fallback_val', $cfg_attribs);
+        $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_own', 'fallback_val');
 
-        $this->assertEquals('bare_val', $kept_val, 'a read without the flag took the bare name and kept it');
-        $this->assertEquals('fallback_val', $prefixed_val, 'the flag read neither the bare name nor the kept value');
-
-        Dj_App_Env::set('DJEBEL_APP_DJ_TEST_CFG_PREFIXED', 'djebel_val');
-        $prefixed_val = Dj_App_Config::cfg('app.dj_test_cfg_prefixed', 'fallback_val', $cfg_attribs);
-
-        $this->assertEquals('djebel_val', $prefixed_val, 'the flag reads the DJEBEL_ name');
+        $this->assertEquals('fallback_val', $cfg_val);
     }
 
     /**
@@ -211,15 +202,14 @@ class Dj_App_Config_Test extends TestCase
     }
 
     /**
-     * Pins that a key given as its DJEBEL_APP_ name is not prefixed again, so even a prefixed_only
-     * read of it finds the value instead of the fallback.
+     * Pins that a key given by its full DJEBEL_APP_ name reads that variable, the way the debug
+     * switch is read.
      */
-    public function testCfgKeyGivenAsItsDjebelAppNameIsNotPrefixedAgain()
+    public function testCfgReadsAKeyGivenByItsFullDjebelAppName()
     {
         Dj_App_Env::set('DJEBEL_APP_DJ_TEST_CFG_GIVEN', 'given_val');
 
-        $cfg_attribs = [ 'prefixed_only' => 1, ];
-        $cfg_val = Dj_App_Config::cfg('DJEBEL_APP_DJ_TEST_CFG_GIVEN', 'fallback_val', $cfg_attribs);
+        $cfg_val = Dj_App_Config::cfg('DJEBEL_APP_DJ_TEST_CFG_GIVEN', 'fallback_val');
 
         $this->assertEquals('given_val', $cfg_val);
     }
