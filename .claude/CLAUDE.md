@@ -38,10 +38,14 @@ How to RUN the suites — every flag and invocation form — is in `tests/readme
 **Driving `cfg()` values in a test — the framework way, never raw dotted putenv:**
 - Set values through the CONVENTIONAL uppercase env keys via `Dj_App_Env::set()` —
   `Dj_App_Env::set('DJEBEL_APP_ERROR_LOG_FILE', $file);` (it takes a key => val array too).
-- `cfg()` memoizes each resolved value under the RAW dotted key (`putenv('app.x=...')`),
-  and the raw key is checked FIRST — so a memoized value beats your `DJEBEL_APP_X` var.
+- `cfg()` memoizes each value it resolves from a variable, a constant or its default under the RAW
+  dotted key (`putenv('app.x=...')`), and the raw key is checked FIRST — so a memoized value beats
+  your `DJEBEL_APP_X` var.
   Clear it with the built-in override attrib: `Dj_App_Config::cfg('app.x', '', [ 'override' => 1, ]);`
   (empty value + override REMOVES the raw env key; a non-empty value + override FORCES it).
+- A value from the site's `[app]` section is never memoized: a test sets it with
+  `Dj_App_Options::getInstance()->setData()`, backing the options up in `setUp()` and restoring
+  them in `tearDown()` (see `Config_Test.php`).
 - Do the `Dj_App_Env` backup/restore in `setUp()`/`tearDown()` (see `Env_Test.php` for the
   canonical shape) — never a per-test try/finally getenv/putenv dance.
 - ❌ WRONG: `putenv('app.error_log_file=' . $file)` — drives the internal memoization key
@@ -565,11 +569,13 @@ Rule 24 ("call utilities directly - NO wrapper methods!") forbids *creating* new
 forwarding wrappers. It does NOT mean bypassing a convenience method that already
 exists on the object that holds the data.
 
-Speed is not a reason to nest. Measured on Linux (php 8.3, opcache, 200k iterations
-x 9 reps, comparing minimums): `get()` alone 5,260 ns, nested form 5,333 ns,
-convenience method 5,360 ns. The method costs ~27 ns (one call frame, ~0.5%) and
-~97% of the total sits inside `get()` — dot-notation string parsing plus 4
-`applyFilter` dispatches per lookup. Optimize `get()`, not the call shape.
+Speed is not a reason to nest. Measured 2026-11-30 in Docker (php 8.3, opcache, 200k
+iterations x 9 rounds, minimums, seven passes on a busy machine): `get()` alone 2.0 µs, nested
+form 2.1 µs, convenience method 2.2 µs. The three stay within about 10% of each other in six of
+the seven passes and swap places between them, so the extra call frame is lost in the noise.
+`get()` remembers each key's parse, so about half of a lookup (49-55% in every pass) is its 4
+`applyFilter` dispatches, two of them under a name built per key. Optimize `get()`, not the call
+shape.
 
 Use the `$default` param for "on unless the site says otherwise" — it distinguishes
 an ABSENT key from an explicit `0`, which `get()` alone cannot (both come back falsy).

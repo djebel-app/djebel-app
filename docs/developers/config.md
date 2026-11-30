@@ -94,7 +94,7 @@ default). Dotted keys nest: `[app] shortcodes.process_all` is read as
 An `app.ini` value may be decided by the environment:
 
 ```ini
-; on when DEV_ENV is truthy, empty otherwise
+; 0 when DEV_ENV is truthy, empty otherwise
 djebel-static-content.cache = @dj_if env.DEV_ENV:0
 
 ; compare against a value; != negates
@@ -105,6 +105,10 @@ Format is `@dj_if env.CONDITION:RESULT`. With no `=`, the condition is true when
 var holds an enabled value. With `=` / `!=`, the env value is matched against the
 expected one. **No match yields an empty string**, not the untouched directive — so an
 unmatched conditional reads as "not set" and the consumer's own default applies.
+
+A key holds one value: written twice, the later line wins, even when its condition did not match
+and left it empty. A plain value above a conditional line for the same key is lost wherever the
+condition fails, so a key gets one line and the default covers the other case.
 
 ## `app.sys.*` — where the framework lives
 

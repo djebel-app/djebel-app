@@ -132,5 +132,5 @@ The framework test bootstrap already sets the first and the third, and `tools/te
 requires it — so addon suites run with run off without doing anything.
 
 Any new toggle follows the same convention: read it with
-`Dj_App_Config::cfg('app.core.my_flag')` and it is settable as `DJEBEL_APP_CORE_MY_FLAG`
-with no parsing code.
+`Dj_App_Config::cfg('app.core.my_flag')` and it is settable as `DJEBEL_APP_CORE_MY_FLAG`, or by
+an `[app] my_flag` line for the reads made after `app.ini` has loaded, with no parsing code.
