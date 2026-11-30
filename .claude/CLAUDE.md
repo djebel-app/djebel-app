@@ -946,8 +946,10 @@ tests/                # PHPUnit test suite
 The system uses a cascading configuration approach:
 1. Environment variables (with the `DJEBEL_APP_` prefix)
 2. PHP constants
-3. Default values
-4. Hook filters for dynamic modification
+3. For a key under `app.` read after `app.ini` loads, its `[app]` line, the key without `core.`
+   (`app.core.load_libs` is `[app] load_libs`); `docs/developers/config.md`
+4. Default values
+5. Hook filters for dynamic modification
 
 Key configuration points:
 - `DJEBEL_APP_DEBUG`: debug mode, read as an on/off word; code asks `Dj_App_Env::isDebug()`
@@ -963,7 +965,7 @@ Key configuration points:
 - `app.core.assets.load`: load the asset queue (`Dj_App_Assets`) so plugins/themes can
   register CSS/JS in one call (default on)
 - `app.core.assets.use_min`: serve `name.min.js` / `name.min.css` when one sits beside the
-  file a plugin registered (`[app] core.assets.use_min`). Defaults to `Dj_App_Env::isLive()`,
+  file a plugin registered (`[app] assets.use_min`). Defaults to `Dj_App_Env::isLive()`,
   which is TRUE on staging as well as live; `app.core.assets.filter.use_min` gets the last
   word and runs per asset. Only js/css are probed, and only on a file already found
 - `app.core.cache_method`: how `Dj_App_Cache` encodes its files, `php_serialize` (default) or

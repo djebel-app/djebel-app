@@ -95,10 +95,32 @@ class Dj_App_Cache_Test extends TestCase
     }
 
     /**
-     * The site's [app] cache_method wins over the env var, which only speaks when the site sets
-     * nothing. The options go back as they were, so no later test reads the site's json.
+     * The site's [app] cache_method picks the method when no env var sets one. The options go back
+     * as they were, so no later test reads the site's json.
      */
-    public function testGetCacheMethodPrefersTheSiteSetting()
+    public function testGetCacheMethodReadsTheSiteSetting()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+
+        try {
+            $options_data = $options_obj->toArray();
+            $site_options_data = $options_data;
+            $site_options_data['app']['cache_method'] = Dj_App_Cache::METHOD_JSON;
+            $options_obj->setData($site_options_data);
+
+            $cache_method = Dj_App_Cache::getCacheMethod();
+        } finally {
+            $options_obj->setData($options_data);
+        }
+
+        $this->assertSame(Dj_App_Cache::METHOD_JSON, $cache_method);
+    }
+
+    /**
+     * The env var wins over the site's [app] cache_method, so a server can override what a site's
+     * repo ships.
+     */
+    public function testGetCacheMethodPrefersTheEnvVarOverTheSiteSetting()
     {
         $this->setCacheMethod(Dj_App_Cache::METHOD_PHP_SERIALIZE);
         $options_obj = Dj_App_Options::getInstance();
@@ -114,7 +136,7 @@ class Dj_App_Cache_Test extends TestCase
             $options_obj->setData($options_data);
         }
 
-        $this->assertSame(Dj_App_Cache::METHOD_JSON, $cache_method);
+        $this->assertSame(Dj_App_Cache::METHOD_PHP_SERIALIZE, $cache_method);
     }
 
     /**

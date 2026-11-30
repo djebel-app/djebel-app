@@ -20,6 +20,18 @@ class Dj_App_Config_Test extends TestCase
         'DJEBEL_APP_DJ_TEST_CFG_OUTSIDE',
         'DJEBEL_DJ_TEST_CFG_OLD',
         'DJEBEL_APP_DJ_TEST_CFG_GIVEN',
+        'DJEBEL_APP_CORE_DJ_TEST_CFG_INI_ENV',
+        'DJEBEL_APP_CORE_DJ_TEST_FMT',
+    ];
+
+    // Spellings of one key: the first two take cfg()'s short way, the rest its regexes
+    const FMT_KEYS = [
+        'app.core.dj_test_fmt',
+        'App.Core.Dj_Test_Fmt',
+        'app..core.dj_test_fmt',
+        'app._core.dj_test_fmt',
+        '.app.core.dj_test_fmt.',
+        'app-core dj_test_fmt',
     ];
 
     const CFG_KEYS = [
@@ -29,16 +41,34 @@ class Dj_App_Config_Test extends TestCase
         'app.dj_test_cfg_filter',
         'dj_test_cfg_outside',
         'dj_test_cfg_old',
+        'app.core.dj_test_cfg_ini',
+        'app.dj_test_cfg_ini',
+        'app.core.dj_test_cfg_ini_env',
+        'dj_test_cfg_ini_outside',
+        'DJEBEL_APP_DJ_TEST_CFG_INI_GIVEN',
     ];
+
+    private $backup_options_data = [];
+
+    protected function setUp(): void
+    {
+        $options_obj = Dj_App_Options::getInstance();
+        $this->backup_options_data = $options_obj->getAll();
+    }
 
     protected function tearDown(): void
     {
+        // The site's options go back first: the cleanup below reads them for a key it finds unset
+        $options_obj = Dj_App_Options::getInstance();
+        $options_obj->setData($this->backup_options_data);
+
         $env_vars = array_fill_keys(self::CFG_ENV_NAMES, null);
         Dj_App_Env::set($env_vars);
 
         $cfg_attribs = [ 'override' => 1, ];
+        $cfg_keys = array_merge(self::CFG_KEYS, self::FMT_KEYS);
 
-        foreach (self::CFG_KEYS as $cfg_key) {
+        foreach ($cfg_keys as $cfg_key) {
             Dj_App_Config::cfg($cfg_key, '', $cfg_attribs);
         }
     }
@@ -180,6 +210,25 @@ class Dj_App_Config_Test extends TestCase
     }
 
     /**
+     * Pins that cfg() runs a filter named after the key, so a caller that reads the key needs no
+     * filter line of its own.
+     */
+    public function testCfgFiltersAValueByTheKeysOwnName()
+    {
+        Dj_App_Env::set('DJEBEL_APP_DJ_TEST_CFG_FILTER', 'env_val');
+        Dj_App_Hooks::addFilter('app.dj_test_cfg_filter', ['Dj_App_Config_Test', 'filterCfgToUpper']);
+
+        try {
+            $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_filter');
+        } finally {
+            $is_filter_removed = Dj_App_Hooks::removeFilter('app.dj_test_cfg_filter', ['Dj_App_Config_Test', 'filterCfgToUpper']);
+        }
+
+        $this->assertTrue($is_filter_removed, 'the filter was removed');
+        $this->assertEquals('ENV_VAL', $cfg_val);
+    }
+
+    /**
      * Pins that a key outside app. is read under its DJEBEL_APP_ name, like every other djebel
      * setting, and that the DJEBEL_ name without the APP_ is never read.
      */
@@ -221,6 +270,117 @@ class Dj_App_Config_Test extends TestCase
     public function testCfgKeyWithNothingUsableGetsTheFallback()
     {
         $cfg_val = Dj_App_Config::cfg('...', 'fallback_val');
+
+        $this->assertEquals('fallback_val', $cfg_val);
+    }
+
+    /**
+     * Pins that a key under app. that no variable or constant sets is read from the site's
+     * options, under its name without core., so one [app] line serves both spellings of the key.
+     */
+    public function testCfgReadsAnAppKeyFromTheSiteOptions()
+    {
+        $site_options = [ 'app' => [ 'dj_test_cfg_ini' => 'ini_val', ], ];
+        $options_obj = Dj_App_Options::getInstance();
+        $options_obj->setData($site_options);
+
+        $core_val = Dj_App_Config::cfg('app.core.dj_test_cfg_ini', 'fallback_val');
+
+        $this->assertEquals('ini_val', $core_val, 'app.core.x reads [app] x');
+
+        $plain_val = Dj_App_Config::cfg('app.dj_test_cfg_ini', 'fallback_val');
+
+        $this->assertEquals('ini_val', $plain_val, 'app.x reads [app] x');
+    }
+
+    /**
+     * Pins that a variable outranks the site's options: a server can override what a site's repo
+     * ships.
+     */
+    public function testCfgPrefersTheDjebelVariableOverTheSiteOptions()
+    {
+        $site_options = [ 'app' => [ 'dj_test_cfg_ini_env' => 'ini_val', ], ];
+        $options_obj = Dj_App_Options::getInstance();
+        $options_obj->setData($site_options);
+        Dj_App_Env::set('DJEBEL_APP_CORE_DJ_TEST_CFG_INI_ENV', 'env_val');
+
+        $cfg_val = Dj_App_Config::cfg('app.core.dj_test_cfg_ini_env', 'fallback_val');
+
+        $this->assertEquals('env_val', $cfg_val);
+    }
+
+    /**
+     * Pins that the site's options are never read for a key outside app.: the debug switch is one,
+     * read by its full DJEBEL_APP_ name, so a file committed with the site can't turn it on.
+     */
+    public function testCfgNeverReadsTheSiteOptionsForAKeyOutsideApp()
+    {
+        $site_options = [
+            'dj_test_cfg_ini_outside' => 'ini_val',
+            'DJEBEL_APP_DJ_TEST_CFG_INI_GIVEN' => 'ini_val',
+        ];
+
+        $options_obj = Dj_App_Options::getInstance();
+        $options_obj->setData($site_options);
+
+        $outside_val = Dj_App_Config::cfg('dj_test_cfg_ini_outside', 'fallback_val');
+
+        $this->assertEquals('fallback_val', $outside_val, 'a key outside app.');
+
+        $given_val = Dj_App_Config::cfg('DJEBEL_APP_DJ_TEST_CFG_INI_GIVEN', 'fallback_val');
+
+        $this->assertEquals('fallback_val', $given_val, 'a key given by its full DJEBEL_APP_ name');
+    }
+
+    /**
+     * Pins that a value from the site's options is not kept: the second read sees the options as
+     * they are by then.
+     */
+    public function testCfgDoesNotKeepAValueFromTheSiteOptions()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+
+        $first_options = [ 'app' => [ 'dj_test_cfg_ini' => 'first_val', ], ];
+        $options_obj->setData($first_options);
+
+        $first_val = Dj_App_Config::cfg('app.dj_test_cfg_ini', 'fallback_val');
+
+        $this->assertEquals('first_val', $first_val);
+
+        $second_options = [ 'app' => [ 'dj_test_cfg_ini' => 'second_val', ], ];
+        $options_obj->setData($second_options);
+
+        $second_val = Dj_App_Config::cfg('app.dj_test_cfg_ini', 'fallback_val');
+
+        $this->assertEquals('second_val', $second_val);
+    }
+
+    /**
+     * Pins that a key gets the same env name whether cfg() names it the short way or through its
+     * regexes, a doubled separator or one at either end included: each spelling reads one variable.
+     */
+    public function testCfgNamesAKeyTheSameEitherWay()
+    {
+        Dj_App_Env::set('DJEBEL_APP_CORE_DJ_TEST_FMT', 'fmt_val');
+
+        foreach (self::FMT_KEYS as $fmt_key) {
+            $cfg_val = Dj_App_Config::cfg($fmt_key, 'fallback_val');
+
+            $this->assertEquals('fmt_val', $cfg_val, "the key spelled '{$fmt_key}'");
+        }
+    }
+
+    /**
+     * Pins that a key naming a whole section of the site's options gets the fallback, not the
+     * section's array.
+     */
+    public function testCfgSkipsAnOptionsSection()
+    {
+        $site_options = [ 'app' => [ 'dj_test_cfg_ini' => [ 'nested' => 'ini_val', ], ], ];
+        $options_obj = Dj_App_Options::getInstance();
+        $options_obj->setData($site_options);
+
+        $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_ini', 'fallback_val');
 
         $this->assertEquals('fallback_val', $cfg_val);
     }

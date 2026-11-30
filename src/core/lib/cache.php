@@ -478,8 +478,8 @@ class Dj_App_Cache
     }
 
     /**
-     * How cache files are encoded: the site's `[app] cache_method`, else the app.core.cache_method
-     * env var or constant, else php_serialize; the app.cache.method filter gets the last word.
+     * How cache files are encoded: app.core.cache_method, a variable, a constant or the site's
+     * `[app] cache_method`, else php_serialize; the app.cache.method filter gets the last word.
      * A cache_method key in $params can ask for JSON for one entry, on any site.
      * Case, spaces and punctuation are forgiven; any other name throws, so a typo can't quietly
      * leave a site on the method it meant to leave.
@@ -491,12 +491,7 @@ class Dj_App_Cache
      */
     public static function getCacheMethod($params = [])
     {
-        $options_obj = Dj_App_Options::getInstance();
-        $cache_method = $options_obj->get('app.cache_method');
-
-        if (empty($cache_method)) {
-            $cache_method = Dj_App_Config::cfg('app.core.cache_method');
-        }
+        $cache_method = Dj_App_Config::cfg('app.core.cache_method');
 
         // Asking for php_serialize changes nothing, so an entry can't take a site off JSON and make
         // it run unserialize() on its cache dir. Any other name goes on to the check below.

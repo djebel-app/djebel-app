@@ -80,15 +80,13 @@ if ($app_load_options) {
     Dj_App_Hooks::doAction( 'app.core.options.loaded' );
 }
 
-// Lib loading — two independent options (env/const default via cfg; filter override).
+// Lib loading — two independent options, each a variable, a constant or the [app] line below,
+// and a filter of the key's name.
 //   [app] load_lib_loader — require the loader class (Dj_App_Lib) so on-demand loadLib() calls work.
 //   [app] load_libs        — also eager-load at bootstrap by handing its value to loadLib().
 // Either one requires the loader; both default off.
-$load_lib_loader = $options_obj->get('app.load_lib_loader', Dj_App_Config::cfg('app.core.load_lib_loader'));
-$load_lib_loader = Dj_App_Hooks::applyFilter('app.core.load_lib_loader', $load_lib_loader);
-
-$load_libs = $options_obj->get('app.load_libs', Dj_App_Config::cfg('app.core.load_libs'));
-$load_libs = Dj_App_Hooks::applyFilter('app.core.load_libs', $load_libs);
+$load_lib_loader = Dj_App_Config::cfg('app.core.load_lib_loader');
+$load_libs = Dj_App_Config::cfg('app.core.load_libs');
 
 $loader_enabled = Dj_App_Util::isEnabled($load_lib_loader);
 $eager_load_libs = !empty($load_libs) && !Dj_App_Util::isDisabled($load_libs);
@@ -327,14 +325,22 @@ class Dj_App_Config {
     const APP_LIB_DIR = 'lib_dir';
 
     /**
+     * The characters of a key cfg() names without its regexes: letters, digits, `_` and `.`.
+     */
+    const KEY_NAME_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.';
+
+    /**
      * Reads a config value from the environment or a constant, else $fallback_val. For
      * app.core.foo it tries the env var app.core.foo, then DJEBEL_APP_CORE_FOO from the env, then
      * the constant DJEBEL_APP_CORE_FOO. Every djebel name starts with DJEBEL_APP_: db_prefix is
      * read as DJEBEL_APP_DB_PREFIX, and a key given as DJEBEL_APP_FOO is not prefixed again. Only a
      * key outside djebel's names, such as api.dev_url, then falls back to its bare name,
-     * API_DEV_URL, from the env, then as a constant.
+     * API_DEV_URL, from the env, then as a constant. A key under app. that none of those set is
+     * then read from the site's options, once they are loaded, under its name without core.:
+     * app.core.foo reads [app] foo, and app.foo reads [app] foo too.
      * The value it settles on passes through replaceSystemVars() and the
-     * app.core.cfg filter, and is kept in the env var app.core.foo for the next call.
+     * app.core.cfg filter, and is kept in the env var app.core.foo for the next call, unless it came
+     * from the site's options.
      * There could be serialized env values, but we'll not handle that here.
      * Dj_App_Config::cfg('app.core.foo', $fallback_val);
      * @param string $key
@@ -345,11 +351,26 @@ class Dj_App_Config {
      */
     public static function cfg($key, $fallback_val = '', $attribs = [])
     {
-        $key_fmt = $key;
-        $key_fmt = preg_replace('#[^\w]+#si', '_', $key_fmt);
-        $key_fmt = preg_replace('#\_+#si', '_', $key_fmt);
+        $key_len = strlen($key);
+        $key_fmt = str_replace('.', '_', $key);
+
+        // A key of letters, digits, `_` and `.` is named by its dots turned into `_`, uppercased:
+        // app.core.foo is APP_CORE_FOO. The regexes cost about twice that, so they are left for a key
+        // with other characters, and for one whose separators they would collapse or trim: two side
+        // by side or one at either end. a.b_c goes the short way; a..b, a._b and _a do not.
+        $needs_regexes = ($key_len == 0)
+            || (strspn($key, Dj_App_Config::KEY_NAME_CHARS) != $key_len)
+            || (strpos($key_fmt, '__') !== false)
+            || ($key_fmt[0] == '_')
+            || ($key_fmt[$key_len - 1] == '_');
+
+        if ($needs_regexes) {
+            $key_fmt = preg_replace('#[^\w]+#si', '_', $key);
+            $key_fmt = preg_replace('#\_+#si', '_', $key_fmt);
+            $key_fmt = trim($key_fmt, '_');
+        }
+
         $key_fmt = strtoupper($key_fmt);
-        $key_fmt = trim($key_fmt, '_');
 
         // Outside the try: a return from inside it ran the finally on a $val never set.
         if (empty($key_fmt)) {
@@ -357,8 +378,11 @@ class Dj_App_Config {
         }
 
         try {
+            $is_kept = true;
+
             // The key as given holds what an earlier call kept, so a repeated read stops here.
             $val = getenv($key);
+            $kept_val = $val;
 
             if ($val === false) {
                 // Every djebel name starts with DJEBEL_APP_: a key under app. gets only the DJEBEL_,
@@ -405,6 +429,31 @@ class Dj_App_Config {
                     $val = constant($key_fmt);
                 }
 
+                // Asked only after the options loaded: the keys read before that are the ones that
+                // locate the site's options, and calling getInstance() any earlier would load them.
+                if ((strlen($val) == 0)
+                    && (strncmp($key, 'app.', 4) == 0)
+                    && class_exists('Dj_App_Hooks')
+                    && Dj_App_Hooks::hasRun('app.core.options.loaded')) {
+                    if (strncmp($key, 'app.core.', 9) == 0) {
+                        $options_key = substr($key, 9);
+                        $options_key = 'app.' . $options_key;
+                    } else {
+                        $options_key = $key;
+                    }
+
+                    $options_obj = Dj_App_Options::getInstance();
+                    $options_val = $options_obj->get($options_key);
+
+                    // A key that names a whole section comes back as an array, which is no setting.
+                    // A value from the options is not kept: they can change after this read, through
+                    // setData() or an option filter that answers per context, and get() asks them again.
+                    if (is_scalar($options_val) && (strlen($options_val) > 0)) {
+                        $val = $options_val;
+                        $is_kept = false;
+                    }
+                }
+
                 if (strlen($val) == 0) {
                     $val = $fallback_val;
                 }
@@ -413,12 +462,21 @@ class Dj_App_Config {
             $val = Dj_App_Config::replaceSystemVars($val);
 
             if (class_exists('Dj_App_Hooks')) { // maybe too early
-                $val = Dj_App_Hooks::applyFilter( 'app.core.cfg', $val, [ 'key' => $key_fmt ] );
+                $cfg_ctx = [ 'key' => $key_fmt, ];
+                $val = Dj_App_Hooks::applyFilter( 'app.core.cfg', $val, $cfg_ctx );
+
+                // Then a filter named after the key itself, so a caller needs no filter line of its
+                // own: cfg('app.core.load_libs') is filtered as app.core.load_libs.
+                $val = Dj_App_Hooks::applyFilter( $key, $val, $cfg_ctx );
             }
 
             // We need to set this always so the consts are defined between requests
             if (!empty($val)) {
-                putenv($key . '=' . $val);
+                // A value the env already holds is not put back: putenv() costs about seven getenv()
+                // calls. Strict, as the env holds strings and loosely '10' == '1e1'.
+                if ($is_kept && ($val !== $kept_val)) {
+                    putenv($key . '=' . $val);
+                }
             } elseif (!empty($attribs['override'])) {
                 putenv($key); // rm env
             }
