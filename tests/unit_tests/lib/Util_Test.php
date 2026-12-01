@@ -11,6 +11,44 @@ class Dj_App_Util_Test extends TestCase {
     public function tearDown() : void {
     }
 
+    /**
+     * Pins the run's id shared through DJEBEL_APP_REQ_ID both ways: an id a host put there before
+     * the first ask is the one the framework answers with, and an id set later lands there too, so
+     * code outside the framework reads the same id. The run's own id is put back afterwards.
+     */
+    public function testReqIdSharesTheIdThroughItsEnvVar()
+    {
+        // Captured above the try: the read resolves through a filter and can throw, and a
+        // finally firing with this undefined would restore null over a live id.
+        $saved_req_id = Dj_App_Util::reqId();
+
+        try {
+            $cleared_req_id = Dj_App_Util::reqId('');
+
+            $this->assertEmpty($cleared_req_id, 'the run starts the test with no id');
+
+            $is_host_set = Dj_App_Env::set(Dj_App_Util::REQ_ID_ENV_KEY, 'host_req_id');
+
+            $this->assertTrue($is_host_set);
+
+            $host_req_id = Dj_App_Util::reqId();
+
+            $this->assertEquals('host_req_id', $host_req_id, 'a host id set before the first ask wins');
+
+            $caller_req_id = Dj_App_Util::reqId('caller_req_id');
+
+            $this->assertEquals('caller_req_id', $caller_req_id);
+
+            $env_req_id = Dj_App_Env::getEnv(Dj_App_Util::REQ_ID_ENV_KEY);
+
+            $this->assertEquals('caller_req_id', $env_req_id, 'a set id lands in the env var');
+        } finally {
+            $restored_req_id = Dj_App_Util::reqId($saved_req_id);
+
+            $this->assertEquals($saved_req_id, $restored_req_id, 'the test id leaked out of the test');
+        }
+    }
+
     public function testinjectContent() {
         $buff = '<html><head></head><body></body></html>';
         $inject_content = '__CONTENT__';

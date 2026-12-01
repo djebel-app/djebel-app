@@ -478,6 +478,10 @@ class Dj_App_Util {
     // X-Request-Id, a fleet's own scheme. Consulted once per run.
     const FILTER_REQ_ID = 'app.core.log.req_id';
 
+    // Where the run's id lives, read and written both ways: a host that loads the framework
+    // inside a bigger app sets it before loading, and code outside the framework reads it back.
+    const REQ_ID_ENV_KEY = 'DJEBEL_APP_REQ_ID';
+
     /**
      * The id for the current run — the one value everything uses to tie a line back to the
      * request, CLI invocation or cron run that produced it. NEVER empty.
@@ -488,7 +492,9 @@ class Dj_App_Util {
      *
      * Resolved ONCE and remembered — an id that changed halfway through a run would
      * correlate nothing, so the first ask settles it. Order: a value a caller set, then the
-     * filter, then a generated one.
+     * DJEBEL_APP_REQ_ID env var a host set before loading, then the filter, then a generated
+     * one. The id it settles on, or one a caller sets, is written to that env var too, so code
+     * outside the framework reads the same id.
      *
      * The answer is normalized because an id carrying a newline would break the log line it
      * gets written into. Real ids are unaffected: a hex trace id survives untouched.
@@ -505,6 +511,7 @@ class Dj_App_Util {
 
         if (!is_null($req_id)) {
             $current_req_id = Dj_App_String_Util::formatStringId($req_id);
+            Dj_App_Env::set(Dj_App_Util::REQ_ID_ENV_KEY, $current_req_id);
 
             return $current_req_id;
         }
@@ -514,14 +521,21 @@ class Dj_App_Util {
             return $current_req_id;
         }
 
-        $filtered_req_id = Dj_App_Hooks::applyFilter(Dj_App_Util::FILTER_REQ_ID, '');
-        $current_req_id = Dj_App_String_Util::formatStringId($filtered_req_id);
+        $env_req_id = Dj_App_Env::getEnv(Dj_App_Util::REQ_ID_ENV_KEY);
+        $current_req_id = Dj_App_String_Util::formatStringId($env_req_id);
 
         if (strlen($current_req_id)) {
             return $current_req_id;
         }
 
-        $current_req_id = Dj_App_Util::generateHash();
+        $filtered_req_id = Dj_App_Hooks::applyFilter(Dj_App_Util::FILTER_REQ_ID, '');
+        $current_req_id = Dj_App_String_Util::formatStringId($filtered_req_id);
+
+        if (!strlen($current_req_id)) {
+            $current_req_id = Dj_App_Util::generateHash();
+        }
+
+        Dj_App_Env::set(Dj_App_Util::REQ_ID_ENV_KEY, $current_req_id);
 
         return $current_req_id;
     }
