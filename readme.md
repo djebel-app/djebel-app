@@ -301,7 +301,7 @@ than property chaining:
 $options_obj = Dj_App_Options::getInstance();
 
 $site_title = $options_obj->get('site.site_title');
-$to_email   = $options_obj->get('plugins.djebel-plugin-contact.to_email', 'admin@localhost');
+$to_email   = $options_obj->get('plugins.djebel-contact.to_email', 'admin@localhost');
 
 // First non-empty key wins — comma, semicolon or pipe separated
 $theme_id = $options_obj->get('theme.theme,theme.theme_id,site.theme_id,site.theme');

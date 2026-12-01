@@ -32,14 +32,15 @@ For a plugin named `<name>` (e.g. `contact`):
 ### Tier 1 — Repo-context: `djebel-<name>`
 
 These already live inside a plugins container (a plugins org, the `app/plugins/` dir, the
-`data/app/plugins/` dir, the `djebel.com/plugins/` URL), so the container already says
-"plugin" — repeating it is redundant.
+`data/app/plugins/` dir, the `djebel.com/plugins/` URL, the `plugins.` options section), so the
+container already says "plugin" — repeating it is redundant.
 
 | What | Form | Example |
 |------|------|---------|
 | repo / directory | `djebel-<name>` | `djebel-contact` |
 | `plugin_uri` slug | `https://djebel.com/plugins/djebel-<name>` | `…/djebel-contact` |
 | data subdir | `getCorePrivateDataDir(['plugin' => 'djebel-<name>'])` | `…/plugins/djebel-contact` |
+| option keys | `plugins.djebel-<name>.<key>` | `plugins.djebel-contact.to_email` |
 
 ### Tier 2 — Global namespace: `djebel-plugin-<name>`
 
@@ -52,7 +53,6 @@ browser. They carry the **fully-described** prefix so two plugins can never coll
 | CSS / JS classes & ids | `djebel-plugin-<name>-<descriptor>` | `djebel-plugin-contact-email-input` |
 | form field names | `djebel_plugin_<name>_<field>` | `djebel_plugin_contact_email` |
 | PHP class | `Djebel_Plugin_<Name>` | `Djebel_Plugin_Contact` |
-| option keys | `plugins.djebel-plugin-<name>.<key>` | `plugins.djebel-plugin-contact.to_email` |
 
 ### Tier 3 — Hooks: `app.plugin.<name>.*`
 
@@ -203,11 +203,12 @@ public function countRequest($ctx = [])
 
 ## Reading config
 
-Plugin settings come from `app.ini` via the Options class, keyed by the Tier 2 option slug:
+Plugin settings come from `app.ini` via the Options class, keyed by the Tier 1 slug, the same key
+djebel's own `active` and `load_if_url` switches use for the plugin:
 
 ```php
 $options_obj = Dj_App_Options::getInstance();
-$to_email = $options_obj->get('plugins.djebel-plugin-contact.to_email', 'admin@localhost');
+$to_email = $options_obj->get('plugins.djebel-contact.to_email', 'admin@localhost');
 ```
 
 A plugin that stores data (CSV exports, caches, etc.) gets its data dir from the Tier 1
@@ -305,8 +306,11 @@ special case for it.
 
 The sibling plugins' **dirs** already conform to Tier 1 (`djebel-utm`, `djebel-seo`,
 `djebel-markdown`, `djebel-external-links`, `djebel-static-content`,
-`djebel-simple-newsletter`). What's legacy is their **Tier 2** identifiers — `text_domain`,
-CSS, and option keys still use the short `djebel-<name>` instead of `djebel-plugin-<name>`.
-Migrate those later — do **not** rename them as a side effect of other work.
+`djebel-simple-newsletter`), and so do their option keys. What's legacy is their **Tier 2**
+identifiers — `text_domain` and CSS still use the short `djebel-<name>` instead of
+`djebel-plugin-<name>`. Migrate those later — do **not** rename them as a side effect of other
+work.
 
-`djebel-contact` is the reference implementation of the current convention.
+`djebel-contact` is the reference implementation of the current convention, except its option
+keys, which still read `plugins.djebel-plugin-contact.*` and move to `plugins.djebel-contact.*`
+later.
