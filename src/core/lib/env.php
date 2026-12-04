@@ -33,17 +33,17 @@ class Dj_App_Env {
         // staging would make this a work box that prints dumps on its pages.
         $env_name = Dj_App_Env::getEnvConst('DJEBEL_APP_ENV');
 
+        // Hooks load after this file, so an env question asked during bootstrap has no seam to
+        // pass through. Such an answer is deliberately NOT remembered either — the value taken
+        // before the filter existed would otherwise outlive it for the whole request.
+        $has_hooks = class_exists('Dj_App_Hooks');
+
         // A desktop session means a workstation, and a workstation is a dev box. It is only a
         // DEFAULT now: an install that declares an environment, and a listener that overrides
         // one, both outrank it — where before it beat everything and could not be argued with.
         if (empty($env_name) && !empty($_SERVER['DESKTOP_SESSION'])) {
             $env_name = 'dev';
         }
-
-        // Hooks load after this file, so an env question asked during bootstrap has no seam to
-        // pass through. Such an answer is deliberately NOT remembered either — the value taken
-        // before the filter existed would otherwise outlive it for the whole request.
-        $has_hooks = class_exists('Dj_App_Hooks');
 
         if ($has_hooks) {
             $env_name = Dj_App_Hooks::applyFilter(Dj_App_Env::FILTER_ENV_NAME, $env_name);
