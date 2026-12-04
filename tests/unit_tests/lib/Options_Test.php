@@ -4,10 +4,19 @@ use PHPUnit\Framework\TestCase;
 
 class Dj_App_Options_Test extends TestCase {
     private $result;
+    private $backup_server_name = '';
+    private $backup_http_host = '';
+
     public function setUp() : void {
+        $this->backup_server_name = empty($_SERVER['SERVER_NAME']) ? '' : $_SERVER['SERVER_NAME'];
+        $this->backup_http_host = empty($_SERVER['HTTP_HOST']) ? '' : $_SERVER['HTTP_HOST'];
     }
 
     public function tearDown() : void {
+        // The host conditions' tests point the request at other hosts; the rest of the suite
+        // expects the one the bootstrap primed.
+        $_SERVER['SERVER_NAME'] = $this->backup_server_name;
+        $_SERVER['HTTP_HOST'] = $this->backup_http_host;
     }
 
     public function testParseOptions() {
@@ -1340,6 +1349,102 @@ EOT;
         $this->assertEmpty($result, 'Pipe should not match production');
 
         putenv('DJ_TEST_APP_ENV');
+    }
+
+    /**
+     * Pins that a condition can ask for the request's host and gets every operator an env
+     * condition has, so a site can declare a value per host in the options it ships.
+     */
+    public function testEvaluateConditionMatchesTheRequestHost()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+        $_SERVER['SERVER_NAME'] = 'dev.example.com';
+        $_SERVER['HTTP_HOST'] = 'dev.example.com:8443';
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=dev.example.com:dev');
+        $this->assertEquals('dev', $result, 'The exact host should match');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=live.example.com:dev');
+        $this->assertEmpty($result, 'Another host should not match');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=*.example.com:dev');
+        $this->assertEquals('dev', $result, 'A wildcard should match the host');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=stage.example.com|dev.example.com:dev');
+        $this->assertEquals('dev', $result, 'One of several hosts should match');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host!=dev.example.com:live');
+        $this->assertEmpty($result, 'A negated match on the same host should not match');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host != live.example.com : live');
+        $this->assertEquals('live', $result, 'A negated match on another host should match, spaces included');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=dev.example.com:http://localhost:8080');
+        $this->assertEquals('http://localhost:8080', $result, 'A result with colons should be kept whole');
+    }
+
+    /**
+     * Pins that the condition sees the host the request object reports, from either of the
+     * two places a server puts it, so a site's line and the code that asks for the host agree.
+     */
+    public function testEvaluateConditionSeesTheHostTheRequestReports()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+        $req_obj = Dj_App_Request::getInstance();
+
+        $_SERVER['SERVER_NAME'] = 'named.example.com';
+        $_SERVER['HTTP_HOST'] = 'header.example.com';
+        $reported_host = $req_obj->getHost();
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=' . $reported_host . ':1');
+        $this->assertEquals('named.example.com', $reported_host);
+        $this->assertEquals('1', $result, 'The server name should be the host when it is set');
+
+        $_SERVER['SERVER_NAME'] = '';
+        $reported_host = $req_obj->getHost();
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host=' . $reported_host . ':1');
+        $this->assertEquals('header.example.com', $reported_host);
+        $this->assertEquals('1', $result, 'The Host header should be the host when no server name is set');
+    }
+
+    /**
+     * An app name the conditions do not know resolves to nothing, like a condition that did
+     * not match, so a typo never hands a value out.
+     */
+    public function testEvaluateConditionPassesOverAnUnknownAppName()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+        $_SERVER['SERVER_NAME'] = 'dev.example.com';
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.hostname=dev.example.com:dev');
+        $this->assertEmpty($result, 'An unknown app name should not match');
+
+        $result = $options_obj->evaluateCondition('@dj_if app.req.host:dev');
+        $this->assertEmpty($result, 'A host with nothing to compare it to should not match');
+    }
+
+    /**
+     * Pins the whole path a site's line takes: parsed data in, the host's value out, and
+     * nothing for a request that came for another host.
+     */
+    public function testProcessConditionalValuesResolvesAHostLine()
+    {
+        $options_obj = Dj_App_Options::getInstance();
+
+        $data = [
+            'djebel-faq' => [
+                'cache' => '@dj_if app.req.host=www.example.com:1',
+            ],
+        ];
+
+        $_SERVER['SERVER_NAME'] = 'www.example.com';
+        $result = $options_obj->processConditionalValues($data);
+        $this->assertEquals('1', $result['djebel-faq']['cache']);
+
+        $_SERVER['SERVER_NAME'] = 'dev.example.com';
+        $result = $options_obj->processConditionalValues($data);
+        $this->assertEmpty($result['djebel-faq']['cache']);
     }
 
     /**

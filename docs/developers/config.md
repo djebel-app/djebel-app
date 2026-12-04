@@ -91,7 +91,7 @@ default). Dotted keys nest: `[app] shortcodes.process_all` is read as
 
 ### Conditional values — `@dj_if`
 
-An `app.ini` value may be decided by the environment:
+An `app.ini` value may be decided by the environment or by the host the request came for:
 
 ```ini
 ; 0 when DEV_ENV is truthy, empty otherwise
@@ -101,10 +101,24 @@ djebel-static-content.cache = @dj_if env.DEV_ENV:0
 djebel-faq.cache = @dj_if env.DJEBEL_APP_ENV=prod:1
 ```
 
-Format is `@dj_if env.CONDITION:RESULT`. With no `=`, the condition is true when the env
-var holds an enabled value. With `=` / `!=`, the env value is matched against the
-expected one. **No match yields an empty string**, not the untouched directive — so an
-unmatched conditional reads as "not set" and the consumer's own default applies.
+```ini
+; cache on the live host, off everywhere else
+djebel-faq.cache = @dj_if app.req.host=www.example.com:1
+```
+
+Format is `@dj_if env.CONDITION:RESULT` or `@dj_if app.req.host=PATTERN:RESULT`. With no `=`,
+an env condition is true when the env var holds an enabled value. With `=` / `!=`, the value is
+matched against the expected one, which may carry `*` at either end and `|` between
+alternatives: `*.example.com`, `dev.example.com|test.example.com`. **No match yields an empty
+string**, not the untouched directive — so an unmatched conditional reads as "not set" and the
+consumer's own default applies. The condition ends at the first `:`, so the expected value
+cannot hold one; the result can.
+
+`app.req.host` is the host `Dj_App_Request::getHost()` reports: the server's name for the
+request, else the `Host` header. It is read while `app.ini` loads, before any plugin. **The host
+is the visitor's to send** unless the server pins it (a vhost that answers only its own names,
+or Apache's `UseCanonicalName On`), so a line that changes what pages reveal needs a server
+that pins the host.
 
 A key holds one value: written twice, the later line wins, even when its condition did not match
 and left it empty. A plain value above a conditional line for the same key is lost wherever the
@@ -301,13 +315,25 @@ again as JSON. After a switch back, its JSON entries keep working until they exp
 | `app.error_logging` | `true` | Write PHP errors to a log. |
 | `app.error_log_file` | *(derived)* | Where those errors go. |
 | `app.request.finish_request_time_limit` | `120` | Seconds allowed for post-response work after the client is released. |
-| `env` | *(unset)* | Environment name (`dev`, `staging`, `live`). See below. |
+| `env` | *(unset)* | Environment name (`dev`, `staging`, `live`), from `DJEBEL_APP_ENV`. See below. |
 
 ### The environment name
 
 `env` is resolved by `Dj_App_Env::getAppEnv()` — once per request, normalized. Ask the
 predicates rather than comparing the string yourself: `live`, `prod` and `production` all
 mean the same thing, and only `isLive()` knows that.
+
+**The server names the environment, never the site's repo.** The name comes from
+`DJEBEL_APP_ENV`, a variable the server gives each request (a container's environment, a vhost's
+`SetEnv`, the install's own untracked `.env`) or a constant. `app.ini` is in git, so a name
+written there reaches every install the repo is deployed to, a live one included; djebel does not
+read an `[app] env` line.
+
+```yaml
+# a dev container
+environment:
+  - DJEBEL_APP_ENV=dev
+```
 
 ```php
 Dj_App_Env::isDev();       // dev, development

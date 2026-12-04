@@ -959,6 +959,9 @@ The system uses a cascading configuration approach:
 
 Key configuration points:
 - `DJEBEL_APP_DEBUG`: debug mode, read as an on/off word; code asks `Dj_App_Env::isDebug()`
+- `env`: the environment's name, from the server's `DJEBEL_APP_ENV` (variable or constant), read
+  on each request; never a line in `app.ini`, which is in git and reaches every install; code
+  asks the `Dj_App_Env` predicates (`docs/developers/config.md`)
 - `app.core.run`: off = core only, no plugin and no page (tests, tools); off wins over headless
 - `app.core.headless`: on = plugins load and nothing is served (an API, a worker);
   `app.core.init` fires, then `app.core.headless.init`; code asks `Dj_App_Env::isHeadless()`

@@ -12,6 +12,13 @@ class Dj_App_Options implements ArrayAccess, Countable {
     // (e.g. "plugins.x.$user_id") and growing the map without limit.
     const MAX_PARSED_KEY_CACHE = 512;
 
+    // The names an "app." condition can ask about, each with the server values it is read
+    // from, first set wins. Read by name: a condition is evaluated while the site's options
+    // are still loading, when the request object would be built without them.
+    const APP_CONDITION_ENV_NAMES = [
+        'req.host' => 'SERVER_NAME,HTTP_HOST',
+    ];
+
     protected $data = null;
     protected $extra_opts_data = [];
 
@@ -46,7 +53,7 @@ class Dj_App_Options implements ArrayAccess, Countable {
     /**
      * Process conditional values in parsed INI data
      * Finds values starting with @dj_if and evaluates them
-     * Supports namespaced conditions: env.VAR, req.VAR (future)
+     * Supports namespaced conditions: env.VAR, app.req.host
      *
      * @param array $data Parsed INI data (flat 2-level array from parse_ini_file)
      * @return array Data with conditional values resolved
@@ -79,7 +86,8 @@ class Dj_App_Options implements ArrayAccess, Countable {
 
     /**
      * Evaluate a @dj_if directive
-     * Format: @dj_if env.CONDITION:RESULT
+     * Format: @dj_if env.CONDITION:RESULT, or @dj_if app.req.host=PATTERN:RESULT for the
+     * request's host. The host is the visitor's to send unless the server pins it.
      *
      * @param string $value The full @dj_if ... string
      * @return string The result value if condition matches, empty string otherwise
@@ -126,6 +134,25 @@ class Dj_App_Options implements ArrayAccess, Countable {
         // Dispatch based on namespace
         if ($ns == 'env') {
             $config_val = $this->evaluateEnvCondition($condition, $result);
+
+            return $config_val;
+        }
+
+        // An app name is swapped for the server values it is read from, and the operator and
+        // the pattern after it are matched the way an env condition is.
+        // "req.host=*.example.com" becomes "SERVER_NAME,HTTP_HOST=*.example.com".
+        if ($ns == 'app') {
+            $name_len = strcspn($condition, '=!');
+            $app_name = substr($condition, 0, $name_len);
+            $app_name = Dj_App_String_Util::trim($app_name);
+
+            if (empty(Dj_App_Options::APP_CONDITION_ENV_NAMES[$app_name])) {
+                return '';
+            }
+
+            $operator_part = substr($condition, $name_len);
+            $env_condition = Dj_App_Options::APP_CONDITION_ENV_NAMES[$app_name] . $operator_part;
+            $config_val = $this->evaluateEnvCondition($env_condition, $result);
 
             return $config_val;
         }
