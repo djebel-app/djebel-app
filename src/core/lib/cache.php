@@ -25,6 +25,7 @@ class Dj_App_Cache
     const CODE_ENCODE_FAILED = 'app.core.cache.encode_failed';
     const CODE_STORE_FAILED = 'app.core.cache.store_failed';
     const CODE_INCREMENT_FAILED = 'app.core.cache.increment_failed';
+    const CODE_DELETE_FAILED = 'app.core.cache.delete_failed';
 
     // Compact, with Cyrillic and URLs kept as written and 1.0 kept a float, so a JSON cache file
     // decodes to the values a PHP serialize one does. A value JSON can't hold as written, such as
@@ -313,12 +314,13 @@ class Dj_App_Cache
     }
 
     /**
-     * Delete cached data by key
+     * Delete cached data by key. The Result's status says the entry is gone, which an entry that was
+     * never there also is; removed says this call removed one, from memory or from its file.
      * Dj_App_Cache::remove();
      *
      * @param string|array $key Cache key
      * @param array $params Optional parameters
-     * @return bool
+     * @return Dj_App_Result removed; status false when the entry's file could not be deleted
      */
     public static function remove($key, $params = [])
     {
@@ -326,17 +328,22 @@ class Dj_App_Cache
 
         $cache_file = Dj_App_Cache::getCacheFile($key, $params);
         $cache_file = Dj_App_Hooks::applyFilter('app.cache.remove.file', $cache_file, $ctx);
+        $is_memory_removed = false;
 
         // Both places: an entry made while APCu was off, or on a command line, sits in a file,
         // and one made by the web server in memory.
         if (function_exists('apcu_enabled') && apcu_enabled()) {
             $memory_key = Dj_App_Cache::getMemoryKey($cache_file);
-            apcu_delete($memory_key);
+            $is_memory_removed = apcu_delete($memory_key);
         }
 
-        $result = Dj_App_Cache::delete($cache_file);
+        $res_obj = Dj_App_Cache::delete($cache_file);
 
-        return $result;
+        if ($is_memory_removed) {
+            $res_obj->removed = true;
+        }
+
+        return $res_obj;
     }
 
     /**
@@ -382,9 +389,9 @@ class Dj_App_Cache
                 continue;
             }
 
-            $delete_result = Dj_App_Cache::delete($file_path);
+            $delete_res_obj = Dj_App_Cache::delete($file_path);
 
-            if ($delete_result) {
+            if ($delete_res_obj->removed) {
                 $deleted_count++;
             }
         }
@@ -601,11 +608,11 @@ class Dj_App_Cache
             $expires_at = $meta['created_at'] + $meta['ttl'];
 
             if (time() > $expires_at) {
-                $delete_res = Dj_App_Cache::delete($cache_file);
+                $delete_res_obj = Dj_App_Cache::delete($cache_file);
 
                 // A miss either way, and the next set() writes over the file, but a cache dir that
                 // refuses deletes is a permissions problem worth finding in the log.
-                if (empty($delete_res)) {
+                if ($delete_res_obj->isError()) {
                     $log_data = [
                         'msg' => 'Expired cache file could not be deleted',
                         'cache_file' => $cache_file,
@@ -707,23 +714,41 @@ class Dj_App_Cache
     }
 
     /**
-     * Delete cache file
+     * Delete cache file. The Result's status says the file is gone, which a file that was never
+     * there also is; removed says this call deleted one.
      * Dj_App_Cache::delete();
      *
      * @param string $cache_file Path to cache file
-     * @return bool
+     * @return Dj_App_Result removed; status false when the file is there and could not be deleted
      */
     public static function delete($cache_file)
     {
+        $res_obj = new Dj_App_Result();
+        $res_obj->removed = false;
+
         // is_file() is the right check for unlink — true ONLY for regular files,
         // matching what unlink() can actually delete. Single stat call (PHP stat
-        // cache merges this with the unlink). Returning true on missing file is
-        // the desired idempotent behavior.
+        // cache merges this with the unlink). A missing file is a success with
+        // nothing removed: the desired idempotent behavior.
         if (!is_file($cache_file)) {
-            return true;
+            $res_obj->status(true);
+
+            return $res_obj;
         }
 
-        return unlink($cache_file);
+        $is_unlinked = unlink($cache_file);
+
+        if (empty($is_unlinked)) {
+            $res_obj->msg = 'The cache file could not be deleted';
+            $res_obj->code(Dj_App_Cache::CODE_DELETE_FAILED);
+
+            return $res_obj;
+        }
+
+        $res_obj->removed = true;
+        $res_obj->status(true);
+
+        return $res_obj;
     }
 
     /**

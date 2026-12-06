@@ -537,6 +537,15 @@ class Dj_App_Cache_Test extends TestCase
     }
 
     /**
+     * A PHP warning is taken as handled, so the code that raised it runs on and a test can check
+     * what it returned.
+     */
+    public function swallowWarning($errno, $errstr)
+    {
+        return true;
+    }
+
+    /**
      * Pins the counter's contract on whichever backend this PHP has: nothing stored counts from 0,
      * each increment reports the new count, and get() reads the same number back.
      */
@@ -558,9 +567,10 @@ class Dj_App_Cache_Test extends TestCase
 
         $this->assertEquals(2, $stored_count, 'get() reads the count back');
 
-        $is_removed = Dj_App_Cache::remove($key, $params);
+        $remove_res_obj = Dj_App_Cache::remove($key, $params);
 
-        $this->assertTrue($is_removed, 'the counter is removed');
+        $this->assertTrue($remove_res_obj->isSuccess(), 'the counter is gone');
+        $this->assertTrue($remove_res_obj->removed, 'the counter was there and is removed');
     }
 
     /**
@@ -573,13 +583,13 @@ class Dj_App_Cache_Test extends TestCase
         Dj_App_Hooks::addFilter('app.cache.backend', $filter_listener);
 
         $is_filter_removed = false;
+        $child_dir = sys_get_temp_dir() . '/djebel_cache_test_' . uniqid();
+        $child_file = $child_dir . '/increment_child.php';
 
         try {
             $key = 'increment_race_' . uniqid();
             $params = [ 'plugin' => 'cache_test', 'ttl' => 60, ];
             $bootstrap_file = dirname(__DIR__, 2) . '/bootstrap.php';
-            $child_dir = sys_get_temp_dir() . '/djebel_cache_test_' . uniqid();
-            $child_file = $child_dir . '/increment_child.php';
             $child_code = "<?php\nrequire \$argv[1];\n\n\$params = [ 'plugin' => 'cache_test', 'ttl' => 60, ];\n\nfor (\$i = 0; \$i < 25; \$i++) {\n    \$res_obj = Dj_App_Cache::increment(\$argv[2], \$params);\n\n    if (\$res_obj->isError()) {\n        exit(1);\n    }\n}\n\nexit(0);\n";
             $write_res_obj = Dj_App_File_Util::write($child_file, $child_code);
 
@@ -615,14 +625,19 @@ class Dj_App_Cache_Test extends TestCase
 
             $this->assertEquals(200, $stored_count, '8 processes adding 25 each count 200');
 
-            $is_removed = Dj_App_Cache::remove($key, $params);
+            $remove_res_obj = Dj_App_Cache::remove($key, $params);
 
-            $this->assertTrue($is_removed, 'the counter is removed');
+            $this->assertTrue($remove_res_obj->isSuccess(), 'the counter is gone');
+            $this->assertTrue($remove_res_obj->removed, 'the counter was there and is removed');
         } finally {
             $is_filter_removed = Dj_App_Hooks::removeFilter('app.cache.backend', $filter_listener);
+            $child_delete_res_obj = Dj_App_Cache::delete($child_file);
+            $is_child_dir_removed = rmdir($child_dir);
         }
 
         $this->assertTrue($is_filter_removed, 'the backend listener is removed');
+        $this->assertTrue($child_delete_res_obj->removed, 'the child script is removed');
+        $this->assertTrue($is_child_dir_removed, 'the child script\'s dir is removed');
     }
 
     /**
@@ -687,9 +702,84 @@ class Dj_App_Cache_Test extends TestCase
         $this->assertNull(Dj_App_Cache::get($key, $plugin_a_params), 'plugin a\'s entry is gone');
         $this->assertSame('value b', Dj_App_Cache::get($key, $plugin_b_params), 'plugin b\'s entry stays');
 
-        $is_b_removed = Dj_App_Cache::remove($key, $plugin_b_params);
+        $remove_b_res_obj = Dj_App_Cache::remove($key, $plugin_b_params);
 
-        $this->assertTrue($is_b_removed, 'plugin b\'s entry is removed');
+        $this->assertTrue($remove_b_res_obj->isSuccess(), 'plugin b\'s entry is gone');
+        $this->assertTrue($remove_b_res_obj->removed, 'plugin b\'s entry was there and is removed');
+    }
+
+    /**
+     * Pins what remove() reports on whichever backend this PHP has: an entry that is there is
+     * removed, and one that was never there, or is already gone, is a success with nothing removed.
+     * A caller that counts what it removed must not count a key that held nothing.
+     */
+    public function testRemoveReportsWhetherAnEntryWasThere()
+    {
+        $key = 'remove_test_' . uniqid();
+        $params = [ 'plugin' => 'cache_test', ];
+
+        $missing_res_obj = Dj_App_Cache::remove($key, $params);
+
+        $this->assertTrue($missing_res_obj->isSuccess(), 'an entry never there is gone');
+        $this->assertFalse($missing_res_obj->removed, 'nothing was there to remove');
+
+        $set_res_obj = Dj_App_Cache::set($key, 'value', $params);
+
+        $this->assertTrue($set_res_obj->isSuccess(), 'the entry is stored');
+
+        $present_res_obj = Dj_App_Cache::remove($key, $params);
+
+        $this->assertTrue($present_res_obj->isSuccess(), 'the entry is gone');
+        $this->assertTrue($present_res_obj->removed, 'the entry was there and is removed');
+
+        $again_res_obj = Dj_App_Cache::remove($key, $params);
+
+        $this->assertTrue($again_res_obj->isSuccess(), 'the entry is still gone');
+        $this->assertFalse($again_res_obj->removed, 'a second remove finds nothing');
+    }
+
+    /**
+     * Pins a cache file that is there but cannot be deleted reported as a failure with its code,
+     * never as gone. Its dir is made read-only for the call; a user who can write there anyway,
+     * such as root, cannot run this.
+     */
+    public function testDeleteOfAFileThatCannotGoFails()
+    {
+        $locked_dir = sys_get_temp_dir() . '/djebel_cache_test_' . uniqid();
+        $locked_file = $locked_dir . '/entry.php';
+        $write_res_obj = Dj_App_File_Util::write($locked_file, '<?php exit;');
+
+        $this->assertTrue($write_res_obj->isSuccess(), 'the cache file is written');
+
+        $is_locked = chmod($locked_dir, 0555);
+        clearstatcache();
+        $is_still_writable = is_writable($locked_dir);
+
+        try {
+            if ($is_still_writable) {
+                $this->markTestSkipped('This user can write to a read-only dir');
+            }
+
+            set_error_handler([ $this, 'swallowWarning', ]);
+
+            try {
+                $delete_res_obj = Dj_App_Cache::delete($locked_file);
+            } finally {
+                restore_error_handler();
+            }
+        } finally {
+            $is_unlocked = chmod($locked_dir, 0755);
+            $cleanup_res_obj = Dj_App_Cache::delete($locked_file);
+            $is_dir_removed = rmdir($locked_dir);
+        }
+
+        $this->assertTrue($is_locked, 'the dir was made read-only');
+        $this->assertFalse($delete_res_obj->isSuccess(), 'a file that stays is not reported gone');
+        $this->assertFalse($delete_res_obj->removed, 'nothing was removed');
+        $this->assertSame(Dj_App_Cache::CODE_DELETE_FAILED, $delete_res_obj->code);
+        $this->assertTrue($is_unlocked, 'the dir is writable again');
+        $this->assertTrue($cleanup_res_obj->removed, 'the file goes once the dir is writable');
+        $this->assertTrue($is_dir_removed, 'the test dir is removed');
     }
 }
 
