@@ -330,7 +330,7 @@ Options:
   --filter=NAME    Only run tests matching NAME (passed to PHPUnit)
   --help, -h       Show this help
 
-The dir may be absolute or relative, may use ~/ or $HOME, and defaults to the current
+The dir may be absolute or relative, may use ~/ or \$HOME, and defaults to the current
 directory — so running it from inside an addon needs no argument at all.
 
 Examples:
