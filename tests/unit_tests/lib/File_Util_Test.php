@@ -291,6 +291,56 @@ class Dj_App_File_Util_Test extends TestCase {
         $this->assertDirectoryExists($test_nested);
     }
 
+    /**
+     * Pins that a file standing where a parent dir should be is refused with a code before
+     * PHP's mkdir() runs, so no "Not a directory" warning reaches the log.
+     */
+    public function testMkdirBlockedByFileAnswersCode()
+    {
+        $blocking_file = $this->test_dir . '/taken';
+        $write_res_obj = Dj_App_File_Util::write($blocking_file, 'x');
+
+        $this->assertTrue($write_res_obj->isSuccess(), 'the blocking file was written');
+
+        $res_obj = Dj_App_File_Util::mkdir($blocking_file . '/sub');
+
+        $this->assertTrue($res_obj->isError());
+        $this->assertSame('app.core.file_util.mkdir.blocked_by_file', $res_obj->code());
+    }
+
+    /**
+     * Pins that a parent dir without write access is refused with a code before PHP's mkdir()
+     * runs, so no "Permission denied" warning reaches the log.
+     */
+    public function testMkdirUnderUnwritableDirAnswersCode()
+    {
+        $is_root = function_exists('posix_geteuid') && posix_geteuid() == 0;
+
+        if ($is_root) {
+            $this->markTestSkipped('root can write to any dir');
+        }
+
+        $locked_dir = $this->test_dir . '/locked';
+        $mkdir_res = mkdir($locked_dir, 0755);
+
+        $this->assertTrue($mkdir_res, 'the fixture dir was created');
+
+        $chmod_res = chmod($locked_dir, 0555);
+
+        $this->assertTrue($chmod_res, 'the fixture dir was made read-only');
+
+        try {
+            $res_obj = Dj_App_File_Util::mkdir($locked_dir . '/sub');
+
+            $this->assertTrue($res_obj->isError());
+            $this->assertSame('app.core.file_util.mkdir.not_writable', $res_obj->code());
+        } finally {
+            $restore_res = chmod($locked_dir, 0755);
+
+            $this->assertTrue($restore_res, 'the fixture dir was made writable again');
+        }
+    }
+
     public function testMkdirWithPermissions()
     {
         $test_subdir = $this->test_dir . '/perm_dir';

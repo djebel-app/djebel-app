@@ -346,4 +346,71 @@ class Dj_App_Result_Test extends TestCase {
         $this->assertTrue((bool) $result_obj->status);
         $this->assertEquals('upper', $result_obj->data('STATUS'));
     }
+
+    /**
+     * Pins that a caught Dj_App_Exception lands in one call: the Result fails, even one that
+     * was marked a success, and carries the exception's message and its code.
+     */
+    public function testPopulateWithExceptionTakesTheMessageAndCode()
+    {
+        $result_obj = new Dj_App_Result();
+        $result_obj->status(true);
+
+        $exception_data = [ 'code' => 'app.core.lib.csv.read.open_failed', 'file' => '/tmp/x.csv', ];
+        $exception_obj = new Dj_App_Exception('Failed to open file', $exception_data);
+
+        $populate_res = $result_obj->populate($exception_obj);
+
+        $this->assertFalse($populate_res);
+        $this->assertTrue($result_obj->isError());
+        $this->assertSame('Failed to open file', $result_obj->msg());
+        $this->assertSame('app.core.lib.csv.read.open_failed', $result_obj->code());
+    }
+
+    /**
+     * Pins that an exception from outside djebel, which carries no code, still fails the
+     * Result and carries its message, with the code left empty.
+     */
+    public function testPopulateWithExceptionWithoutCodeKeepsTheMessage()
+    {
+        $result_obj = new Dj_App_Result();
+        $exception_obj = new RuntimeException('Disk full');
+
+        $result_obj->populate($exception_obj);
+
+        $this->assertTrue($result_obj->isError());
+        $this->assertSame('Disk full', $result_obj->msg());
+        $this->assertEmpty($result_obj->code());
+    }
+
+    /**
+     * Pins that a subclass of Dj_App_Exception keeps its code, the shape each djebel area
+     * throws (a file, a hook), so its catch block loses nothing.
+     */
+    public function testPopulateWithExceptionKeepsASubclassCode()
+    {
+        $result_obj = new Dj_App_Result();
+        $exception_data = [ 'code' => 'app.core.file_util.mkdir.blocked_by_file', 'dir' => '/tmp/x/y', ];
+        $exception_obj = new Dj_App_File_Util_Exception('A file is in the way of the dir', $exception_data);
+
+        $result_obj->populate($exception_obj);
+
+        $this->assertTrue($result_obj->isError());
+        $this->assertSame('app.core.file_util.mkdir.blocked_by_file', $result_obj->code());
+    }
+
+    /**
+     * Pins that populate() handed data, not an exception, fills it the way populateData()
+     * does: a system field lands on its property, anything else in data.
+     */
+    public function testPopulateWithDataFillsFieldsAndData()
+    {
+        $result_obj = new Dj_App_Result();
+        $inp_data = [ 'status' => 1, 'user_id' => 42, ];
+
+        $populate_res = $result_obj->populate($inp_data);
+
+        $this->assertTrue($populate_res);
+        $this->assertSame(42, $result_obj->data('user_id'));
+    }
 }

@@ -358,7 +358,7 @@ class Dj_App_Hooks {
 
             $res_obj->status(1);
         } catch (\Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         }
 
         return $res_obj;

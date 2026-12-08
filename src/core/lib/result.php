@@ -72,7 +72,9 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
      * @return bool
      */
     public function isSuccess() {
-        return ! empty( $this->status );
+        $is_success = !empty($this->status);
+
+        return $is_success;
     }
 
     /**
@@ -80,7 +82,10 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
      * @return bool
      */
     public function isError() {
-        return ! $this->isSuccess();
+        $is_success = $this->isSuccess();
+        $is_error = !$is_success;
+
+        return $is_error;
     }
 
     public function status( $new_status = null ) {
@@ -146,7 +151,9 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
      */
     public function success($new_status = null) {
         $this->status($new_status);
-        return !empty($this->status);
+        $is_success = $this->isSuccess();
+
+        return $is_success;
     }
 
     /**
@@ -156,7 +163,9 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
      */
     public function error($new_status = null) {
         $this->status($new_status);
-        return empty($this->status);
+        $is_error = $this->isError();
+
+        return $is_error;
     }
 
     /**
@@ -177,7 +186,9 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
                 $this->data[$key] = $val;
             }
 
-            return isset($this->data[$key]) ? $this->data[$key] : '';
+            $key_val = isset($this->data[$key]) ? $this->data[$key] : '';
+
+            return $key_val;
         } else { // nothing return all data
             $val = $this->data;
         }
@@ -263,6 +274,41 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
     }
 
     /**
+     * Fills this Result from what it is handed, so a catch block or a data copy needs one call.
+     * A caught exception becomes the failure: the status turns false, even after an earlier
+     * status(true), the message is the exception's, and a Dj_App_Exception's code is kept
+     * (another exception carries none). The message goes out as given, so a throw keeps it
+     * generic and puts the details in its data array. Anything else is data, filled the way
+     * populateData() fills it.
+     * Dj_App_Result::populate();
+     * @param Throwable|string|array|object $inp a caught exception, or data (JSON, an array, an object)
+     * @param int $flag for data, as populateData() takes it
+     * @return bool the status after filling
+     */
+    public function populate($inp, $flag = self::DONT_OVERRIDE_FLAG) {
+        if ($inp instanceof Throwable) {
+            $this->status = false;
+
+            $exception_msg = $inp->getMessage();
+            $this->msg($exception_msg);
+
+            if ($inp instanceof Dj_App_Exception) {
+                $error_code = $inp->getErrorCode();
+                $this->code($error_code);
+            }
+
+            return $this->status;
+        }
+
+        $this->populateData($inp, $flag);
+
+        // Data can carry the status as given (1, '1'), so the answer is read as a bool.
+        $is_success = $this->isSuccess();
+
+        return $is_success;
+    }
+
+    /**
      * @param string $name
      * @param mixed $value
      */
@@ -296,7 +342,10 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
      * @param string $key Property key
      */
     public function __isset($key) {
-        return !is_null($this->__get($key));
+        $key_val = $this->__get($key);
+        $is_set = !is_null($key_val);
+
+        return $is_set;
     }
 
     /**
@@ -317,8 +366,10 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
                 return $this->data[$key_fmt];
             }
 
-            if (isset($this->data[ 'is_' . $key_fmt])) {
-                return $this->data[ 'is_' . $key_fmt];
+            $is_key_fmt = 'is_' . $key_fmt;
+
+            if (isset($this->data[$is_key_fmt])) {
+                return $this->data[$is_key_fmt];
             }
 
             // Now. Let's check if there's a class field
@@ -326,10 +377,8 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
                 return $this->$key_fmt;
             }
 
-            $key_fmt = 'is_' . $key_fmt;
-
-            if (isset($this->$key_fmt)) {
-                return $this->$key_fmt;
+            if (isset($this->$is_key_fmt)) {
+                return $this->$is_key_fmt;
             }
 
             return false;
@@ -360,7 +409,11 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
      * @return string
      */
     public function __toString() {
-        return $this->status() ? 'Success: ' . $this->msg() : 'Error: ' . $this->msg();
+        $prefix = $this->status() ? 'Success: ' : 'Error: ';
+        $msg = $this->msg();
+        $result_str = $prefix . $msg;
+
+        return $result_str;
     }
 
     /**
@@ -423,12 +476,16 @@ class Dj_App_Result implements \JsonSerializable, \ArrayAccess {
     // ArrayAccess interface methods
     #[\ReturnTypeWillChange]
     public function offsetExists($offset) {
-        return isset($this->data[$offset]);
+        $is_set = isset($this->data[$offset]);
+
+        return $is_set;
     }
 
     #[\ReturnTypeWillChange]
     public function offsetGet($offset) {
-        return isset($this->data[$offset]) ? $this->data[$offset] : null;
+        $offset_val = isset($this->data[$offset]) ? $this->data[$offset] : null;
+
+        return $offset_val;
     }
 
     #[\ReturnTypeWillChange]

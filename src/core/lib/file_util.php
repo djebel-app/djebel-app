@@ -78,7 +78,7 @@ class Dj_App_File_Util {
             $res_obj->output = $buff;
             $res_obj->status(true);
         } catch (Dj_App_File_Util_Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         } finally {
             // Unlike a lock, a read handle is never handed to the caller, so it closes on
             // every path — including an Error that skips the catch. Closing is also what
@@ -249,7 +249,7 @@ class Dj_App_File_Util {
 
             $res_obj->status = true;
         } catch (Dj_App_File_Util_Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         } finally {
             // A success renamed the temp away, so only a failure can still have one — and
             // an Error that skips the catch leaves one too, which is why this is here and
@@ -438,7 +438,7 @@ class Dj_App_File_Util {
             // the cleanup below can trust it.
             $res_obj->status(true);
         } catch (Dj_App_File_Util_Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
             $res_obj->code($fail_code);
         } finally {
             // The handle IS the lock, so letting it go is what releases it — and on
@@ -516,6 +516,30 @@ class Dj_App_File_Util {
             // The umask above is what makes the DEPTH correct: the recursive create masks
             // $perm on every level, and the chmod below only ever reaches the last one.
             if (!is_dir($dir)) {
+                // PHP's mkdir() warns when a file stands where the dir or a parent should be, or
+                // when the nearest parent that exists is not writable. That parent is found first,
+                // so both cases are refused with a code and no warning reaches the log.
+                $existing_dir = $dir;
+
+                while (!file_exists($existing_dir)) {
+                    $parent_dir = dirname($existing_dir);
+
+                    // dirname() of the root is the root: nothing above it to look at
+                    if ($parent_dir == $existing_dir) {
+                        break;
+                    }
+
+                    $existing_dir = $parent_dir;
+                }
+
+                if (!is_dir($existing_dir)) {
+                    throw new Dj_App_File_Util_Exception('A file is in the way of the dir', [ 'code' => 'app.core.file_util.mkdir.blocked_by_file', 'dir' => $dir, 'blocking_file' => $existing_dir, ]);
+                }
+
+                if (!is_writable($existing_dir)) {
+                    throw new Dj_App_File_Util_Exception('No write access to make the dir', [ 'code' => 'app.core.file_util.mkdir.not_writable', 'dir' => $dir, 'parent_dir' => $existing_dir, ]);
+                }
+
                 $is_created = mkdir($dir, $perm, true);
 
                 // Another request can make the dir between the check above and mkdir(), which then
@@ -525,13 +549,13 @@ class Dj_App_File_Util {
                     $chmod_res = chmod($dir, $perm); // jic
                     $res_obj->chmod_res = $chmod_res;
                 } elseif (!is_dir($dir)) {
-                    throw new Dj_App_File_Util_Exception("Couldn't create dir", ['dir' => $dir]);
+                    throw new Dj_App_File_Util_Exception("Couldn't create dir", [ 'code' => 'app.core.file_util.mkdir.failed', 'dir' => $dir, ]);
                 }
             }
 
             $res_obj->status = true;
         } catch (Dj_App_File_Util_Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         } finally {
             // umask is process-global, so it is restored on every path — including an
             // Error that skips the catch. Leaving it changed would silently reshape the
@@ -801,7 +825,7 @@ class Dj_App_File_Util {
             // its siblings: nothing here throws: the throw comes from the iterators, as
             // an SPL UnexpectedValueException. Narrowing would let an unreadable dir take
             // the request down.
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
 
             return $res_obj;
         }
@@ -904,7 +928,7 @@ class Dj_App_File_Util {
             $res_obj->deleted = true;
             $res_obj->status = true;
         } catch (Dj_App_File_Util_Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         }
 
         return $res_obj;

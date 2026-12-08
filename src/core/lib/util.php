@@ -1259,7 +1259,7 @@ class Dj_App_Util {
             // them that way. Dropped once none are left.
             $res_obj->data($meta);
         } catch (Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         } finally {
             $res_obj->exec_time = Dj_App_Util::microtime( __METHOD__ );
         }

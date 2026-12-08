@@ -400,7 +400,7 @@ class Dj_App_Plugins {
 
             $res_obj->status(1);
         } catch (Dj_App_Exception $e) {
-            $res_obj->msg = $e->getMessage();
+            $res_obj->populate($e);
         } finally {
             $res_obj->plugins = $plugins;
             $res_obj->skipped_plugins = $skipped_plugins;
