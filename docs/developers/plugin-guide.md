@@ -112,8 +112,13 @@ plugin code is ever committed into the site's own repo.
 - **A new plugin or lib starts in the site that needs it,** never in a checkout of its own: its
   repo is cloned over `https://` into the folder the submodule will hold
   (`.ht_djebel/app/lib/<lib>` for a lib), its first commit pushed from there, and the folder then
-  registered with `git submodule add` under the **ssh** address (`git@github.com:<org>/<repo>.git`),
-  so a server deploying the site pulls it with its deploy key.
+  registered with `git submodule add <address> <folder>`, which writes that address into
+  `.gitmodules`. A **public** repo takes its **https** address
+  (`https://github.com/<org>/<repo>.git`), so any server clones it with no key: ssh to GitHub
+  always needs a key the server holds, even for a public repo. Only a **private** repo takes the
+  **ssh** address (`git@github.com:<org>/<repo>.git`), which a server pulls with its deploy key. An
+  anonymous request to `https://github.com/<org>/<repo>` tells them apart (200 public, 404
+  private); the form of the entries already in `.gitmodules` does not.
 - **Fix once, pull everywhere:** edit + commit + push from inside any site's submodule
   checkout (the commit lands in the **plugin** repo); every other site then runs
   `git submodule update --remote <plugin>` and bumps its pinned pointer.
