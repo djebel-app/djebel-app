@@ -350,6 +350,34 @@ class Dj_App_Themes_Test extends TestCase {
     }
 
     /**
+     * Pins that a page file whose extension is written in capitals still runs as PHP. Read as
+     * text instead, its source would go out to the visitor.
+     */
+    public function testRenderPageFileRunsAnUpperCasePhpPage()
+    {
+        $page_dir_opts = [
+            'prefix' => 'dj_page',
+            'ext' => '',
+        ];
+
+        $page_dir = Dj_App_File_Util::generateTempFile($page_dir_opts);
+        $page_file = $page_dir . '/page.PHP';
+        $page_body = "<?php echo 'PAGE RAN'; ?>\n";
+        $write_res_obj = Dj_App_File_Util::write($page_file, $page_body);
+
+        $this->assertTrue($write_res_obj->isSuccess(), 'Failed to write the page fixture');
+
+        $themes_obj = Dj_App_Themes::getInstance();
+        $page_html = $themes_obj->renderPageFile($page_file);
+
+        $rmdir_res_obj = Dj_App_File_Util::rmdir($page_dir);
+        $this->assertFalse($rmdir_res_obj->isError(), 'the page fixture was removed');
+
+        $this->assertStringContainsString('PAGE RAN', $page_html, 'the page ran');
+        $this->assertStringNotContainsString('<?php', $page_html, 'its source did not go out');
+    }
+
+    /**
      * Writes a throwaway theme, loads it, and returns what the load reported.
      * @param array $theme_files file name => contents
      * @return array

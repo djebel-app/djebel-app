@@ -158,6 +158,7 @@ if (!Dj_App_Util::isEnabled($app_process_missing_files)) {
 
         if (!empty($path_info)) {
             $extension = Dj_App_File_Util::getExt($path_info);
+            $extension = Dj_App_File_Util::normalizeExt($extension);
             $static_extensions = [ 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'css', 'js', 'ico', 'woff', 'woff2', 'ttf', 'eot', ];
 
             if (in_array($extension, $static_extensions)) {

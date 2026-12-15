@@ -110,6 +110,11 @@ outside this repo — never here, `.claude/` included (owner, 2026-09-16).
   one in a commit hand-off.
 - `.claude/` holds only the rules that ship with the public repo.
 - Nothing public — docs, comments, commit messages — says where planning docs are kept.
+- Nothing here names a project that uses djebel: its code, tests, docs and commit messages
+  describe djebel alone, and a change that also reaches the sites and plugins that call it is
+  described here only for its djebel part (owner, 2026-12-15).
+  ❌ `cache: drop the old key so site X stops showing stale pages` ·
+  ✅ `cache: a changed entry replaces the old one under the same key`
 
 ## Coding Standards (10x PHP Developer Rules)
 

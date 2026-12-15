@@ -451,6 +451,7 @@ class Dj_App_Themes {
     public function renderPageFile($file, $ctx = [])
     {
         $ext = Dj_App_File_Util::getExt($file);
+        $ext = Dj_App_File_Util::normalizeExt($ext);
 
         $ctx['file'] = $file;
         $ctx['ext'] = $ext;

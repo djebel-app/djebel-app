@@ -175,6 +175,23 @@ class Dj_App_Assets_Test extends TestCase {
         $this->assertStringNotContainsString('x.css', $footer_html);
     }
 
+    /**
+     * Pins that an asset whose extension is written in capitals still gets its kind and its
+     * place, instead of being refused as an unknown kind.
+     */
+    public function testKindInferredFromAnUpperCaseExtension()
+    {
+        $this->registerAsset([ 'url' => 'https://cdn.example.com/up.CSS', ]);
+        $this->registerAsset([ 'url' => 'https://cdn.example.com/up.JS', ]);
+
+        $assets_obj = Dj_App_Assets::getInstance();
+        $head_html = $assets_obj->buildHtml(Dj_App_Assets::PLACEMENT_HEAD);
+        $footer_html = $assets_obj->buildHtml(Dj_App_Assets::PLACEMENT_FOOTER);
+
+        $this->assertStringContainsString('up.CSS', $head_html);
+        $this->assertStringContainsString('up.JS', $footer_html);
+    }
+
     public function testKindInferredFromFileExtension()
     {
         $this->registerAsset([ 'plugin' => 'djebel-test-plugin', 'file' => '/assets/main.css', ]);

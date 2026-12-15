@@ -779,7 +779,7 @@ class Dj_App_File_Util {
                 // same question of the same name.
                 if (!empty($allowed_extensions) || !empty($skipped_extensions)) {
                     $ext = Dj_App_File_Util::getExt($name);
-                    $ext = strtolower($ext);
+                    $ext = Dj_App_File_Util::normalizeExt($ext);
 
                     if (!empty($allowed_extensions) && !in_array($ext, $allowed_extensions)) {
                         continue;
@@ -1072,12 +1072,13 @@ class Dj_App_File_Util {
     }
 
     /**
-     * Get file extension (lowercase)
+     * Get file extension, in the case it is written. A caller that compares it passes it
+     * through normalizeExt() first, so `page.PHP` is still a php file.
      * Dj_App_File_Util::getExt();
      *
      * Examples:
-     *   getExt('file.MD') => 'md'
-     *   getExt('/path/to/file.PHP') => 'php'
+     *   getExt('file.MD') => 'MD'
+     *   getExt('/path/to/file.php') => 'php'
      *   getExt('file.tar.gz') => 'gz'
      *   getExt('file') => ''
      *   getExt('.htaccess') => 'htaccess'
@@ -1093,7 +1094,6 @@ class Dj_App_File_Util {
 
         $file = (string) $file;
         $ext = pathinfo($file, PATHINFO_EXTENSION);
-        $ext = strtolower($ext);
 
         return $ext;
     }

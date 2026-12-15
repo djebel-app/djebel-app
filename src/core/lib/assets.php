@@ -998,6 +998,7 @@ class Dj_App_Assets {
         }
 
         $ext = Dj_App_File_Util::getExt($ext_source);
+        $ext = Dj_App_File_Util::normalizeExt($ext);
 
         if (isset(Dj_App_Assets::EXT_KINDS[$ext])) {
             return Dj_App_Assets::EXT_KINDS[$ext];

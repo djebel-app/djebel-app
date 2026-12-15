@@ -654,18 +654,18 @@ class Dj_App_File_Util_Test extends TestCase {
         $this->assertEquals('md', $result);
     }
 
-    public function testGetExtUppercase()
+    public function testGetExtKeepsTheCase()
     {
         $path = 'file.MD';
         $result = Dj_App_File_Util::getExt($path);
-        $this->assertEquals('md', $result);
+        $this->assertSame('MD', $result);
     }
 
     public function testGetExtFullPath()
     {
         $path = '/path/to/file.PHP';
         $result = Dj_App_File_Util::getExt($path);
-        $this->assertEquals('php', $result);
+        $this->assertSame('PHP', $result);
     }
 
     public function testGetExtMultipleDots()
@@ -696,19 +696,28 @@ class Dj_App_File_Util_Test extends TestCase {
         $this->assertEquals('htaccess', $result);
     }
 
+    /**
+     * Pins both forms a caller relies on, the extension as written and its comparable form,
+     * so a caller that compares still treats `page.PHP` as php.
+     */
     public function testGetExtDifferentExtensions()
     {
         $test_cases = [
-            'script.JS' => 'js',
-            'style.CSS' => 'css',
-            'image.PNG' => 'png',
-            'doc.Pdf' => 'pdf',
-            'archive.ZIP' => 'zip',
+            'script.JS' => [ 'JS', 'js', ],
+            'style.CSS' => [ 'CSS', 'css', ],
+            'image.PNG' => [ 'PNG', 'png', ],
+            'doc.Pdf' => [ 'Pdf', 'pdf', ],
+            'archive.ZIP' => [ 'ZIP', 'zip', ],
+            'photo.JPEG' => [ 'JPEG', 'jpg', ],
+            'page.PHP' => [ 'PHP', 'php', ],
         ];
 
-        foreach ($test_cases as $input => $expected) {
-            $result = Dj_App_File_Util::getExt($input);
-            $this->assertEquals($expected, $result, "Failed for: {$input}");
+        foreach ($test_cases as $input => $expected_exts) {
+            $ext = Dj_App_File_Util::getExt($input);
+            $this->assertSame($expected_exts[0], $ext, "getExt() for: {$input}");
+
+            $normalized_ext = Dj_App_File_Util::normalizeExt($ext);
+            $this->assertSame($expected_exts[1], $normalized_ext, "normalizeExt() for: {$input}");
         }
     }
 
