@@ -709,6 +709,58 @@ class Dj_App_Cache_Test extends TestCase
     }
 
     /**
+     * Pins that an entry answers only the get() that names the stamp it was stored with: another
+     * stamp, or an entry stored before there was one, is a miss, long before its ttl. 0e12 and 0e34
+     * are such a pair, though PHP's == reads both as zero. Run on files and, where this PHP has it,
+     * on APCu.
+     */
+    public function testGetTakesOnlyAnEntryWithTheSameStamp()
+    {
+        $backend_methods = [ 'filterBackendToFile', 'filterBackendToApcu', ];
+        $data = [ 'title' => 'Здравей', ];
+
+        foreach ($backend_methods as $backend_method) {
+            Dj_App_Hooks::addFilter('app.cache.backend', [$this, $backend_method]);
+
+            try {
+                $key = 'stamp_test_' . uniqid();
+                $params = [ 'plugin' => 'cache_test', 'ttl' => 60, ];
+                $first_params = $params;
+                $first_params['stamp'] = '0e12';
+                $second_params = $params;
+                $second_params['stamp'] = '0e34';
+
+                $plain_set = Dj_App_Cache::set($key, $data, $params);
+                $plain_read = Dj_App_Cache::get($key, $params);
+                $no_stamp_read = Dj_App_Cache::get($key, $first_params);
+
+                $first_set = Dj_App_Cache::set($key, $data, $first_params);
+                $first_read = Dj_App_Cache::get($key, $first_params);
+                $second_read = Dj_App_Cache::get($key, $second_params);
+                $any_read = Dj_App_Cache::get($key, $params);
+
+                $second_set = Dj_App_Cache::set($key, $data, $second_params);
+                $replaced_read = Dj_App_Cache::get($key, $first_params);
+                $remove_res_obj = Dj_App_Cache::remove($key, $params);
+            } finally {
+                $is_listener_removed = Dj_App_Hooks::removeFilter('app.cache.backend', [$this, $backend_method]);
+            }
+
+            $this->assertTrue($is_listener_removed, 'the backend listener is removed');
+            $this->assertTrue($plain_set->isSuccess(), "{$backend_method}: an entry with no stamp is stored");
+            $this->assertSame($data, $plain_read, "{$backend_method}: no stamp on either side");
+            $this->assertNull($no_stamp_read, "{$backend_method}: an entry stored with no stamp");
+            $this->assertTrue($first_set->isSuccess(), "{$backend_method}: an entry with a stamp is stored");
+            $this->assertSame($data, $first_read, "{$backend_method}: the same stamp");
+            $this->assertNull($second_read, "{$backend_method}: another stamp");
+            $this->assertSame($data, $any_read, "{$backend_method}: a get() that names no stamp");
+            $this->assertTrue($second_set->isSuccess(), "{$backend_method}: the entry is stored again");
+            $this->assertNull($replaced_read, "{$backend_method}: the new entry took the old one's place");
+            $this->assertTrue($remove_res_obj->removed, "{$backend_method}: one entry was there to remove");
+        }
+    }
+
+    /**
      * Pins what remove() reports on whichever backend this PHP has: an entry that is there is
      * removed, and one that was never there, or is already gone, is a success with nothing removed.
      * A caller that counts what it removed must not count a key that held nothing.

@@ -19,6 +19,10 @@ class Dj_App_Cache
     // a dir's entries by that prefix alone.
     const MEMORY_KEY_PREFIX = 'dj_cache:';
 
+    // An entry with a stamp is kept in APCu as a pair, its meta under this key beside its data. An
+    // entry without one is kept as it is, so a counter stays the plain number APCu adds to.
+    const MEMORY_META_KEY = 'dj_cache_meta';
+
     const DEFAULT_TTL = 14400;
 
     const CODE_BAD_TTL = 'app.core.cache.bad_ttl';
@@ -36,11 +40,13 @@ class Dj_App_Cache
     private static $end_marker = '// ::dj_end::';
 
     /**
-     * Get cached data by key
+     * Get cached data by key. A stamp in $params is the state of whatever the data is made from: an
+     * entry stored with another stamp, or with none, is a miss, so a change is seen at once and not
+     * when the ttl runs out.
      * Dj_App_Cache::get();
      *
      * @param string|array $key Cache key (string or array for namespacing)
-     * @param array $params Optional parameters
+     * @param array $params Optional parameters (plugin, enabled, stamp)
      * @return mixed|null Cached data or null if invalid/not found/expired
      * @throws Dj_App_Exception when cache_method names no known method
      */
@@ -68,11 +74,20 @@ class Dj_App_Cache
             $is_found = false;
             $result = apcu_fetch($memory_key, $is_found);
 
+            $meta = [];
+
             if (empty($is_found)) {
+                $result = null;
+            } elseif (is_array($result) && !empty($result[Dj_App_Cache::MEMORY_META_KEY])) {
+                $meta = $result[Dj_App_Cache::MEMORY_META_KEY];
+                $result = $result['data'];
+            }
+
+            if (!Dj_App_Cache::isStampCurrent($meta, $params)) {
                 $result = null;
             }
         } else {
-            $result = Dj_App_Cache::read($cache_file);
+            $result = Dj_App_Cache::read($cache_file, $params);
         }
 
         $result = Dj_App_Hooks::applyFilter('app.cache.get.data', $result, $ctx);
@@ -81,12 +96,13 @@ class Dj_App_Cache
     }
 
     /**
-     * Set cached data by key
+     * Set cached data by key. The stamp has to be taken before the data is built: one taken after
+     * would mark data from before a change as current.
      * Dj_App_Cache::set();
      *
      * @param string|array $key Cache key (string or array for namespacing)
      * @param mixed $data Data to cache
-     * @param array $params Optional parameters (ttl, cache_method, etc)
+     * @param array $params Optional parameters (ttl, cache_method, stamp, etc)
      * @return Dj_App_Result
      * @throws Dj_App_Exception when cache_method names no known method
      */
@@ -107,6 +123,29 @@ class Dj_App_Cache
         }
 
         return $result;
+    }
+
+    /**
+     * Whether an entry may answer a get() that names a stamp: only the very same stamp will do. A
+     * get() that names none takes any entry.
+     * Dj_App_Cache::isStampCurrent();
+     *
+     * @param array $meta what the entry was stored with: stamp
+     * @param array $params of the get(): stamp
+     * @return bool
+     */
+    public static function isStampCurrent($meta, $params = [])
+    {
+        if (!isset($params['stamp'])) {
+            return true;
+        }
+
+        $stored_stamp = empty($meta['stamp']) ? '' : $meta['stamp'];
+
+        // Strict: == reads two hashes such as 0e12 and 0e34 as the same number, zero
+        $is_current = $stored_stamp === $params['stamp'];
+
+        return $is_current;
     }
 
     /**
@@ -274,7 +313,7 @@ class Dj_App_Cache
      *
      * @param string $cache_file the file the entry would be on the file backend, which names it
      * @param mixed $data
-     * @param array $params ttl, enabled
+     * @param array $params ttl, enabled, stamp
      * @return Dj_App_Result
      */
     public static function writeMemory($cache_file, $data, $params = [])
@@ -296,6 +335,15 @@ class Dj_App_Cache
             $res_obj->code(Dj_App_Cache::CODE_BAD_TTL);
 
             return $res_obj;
+        }
+
+        if (!empty($params['stamp'])) {
+            $data = [
+                Dj_App_Cache::MEMORY_META_KEY => [
+                    'stamp' => $params['stamp'],
+                ],
+                'data' => $data,
+            ];
         }
 
         $memory_key = Dj_App_Cache::getMemoryKey($cache_file);
@@ -544,10 +592,11 @@ class Dj_App_Cache
      * Dj_App_Cache::read();
      *
      * @param string $cache_file Path to cache file
-     * @return mixed|null Cached data or null if invalid/not found/expired
+     * @param array $params Optional parameters (stamp)
+     * @return mixed|null Cached data or null if invalid/not found/expired/made from another state
      * @throws Dj_App_Exception when cache_method names no known method
      */
-    public static function read($cache_file)
+    public static function read($cache_file, $params = [])
     {
         if (!file_exists($cache_file)) {
             return null;
@@ -625,6 +674,11 @@ class Dj_App_Cache
             }
         }
 
+        // The file stays: the set() that follows a miss writes over it
+        if (!Dj_App_Cache::isStampCurrent($meta, $params)) {
+            return null;
+        }
+
         return $cached_data['data'];
     }
 
@@ -636,7 +690,7 @@ class Dj_App_Cache
      *
      * @param string $cache_file Path to cache file
      * @param mixed $data Data to cache
-     * @param array $params Optional parameters (ttl, cache_method, etc)
+     * @param array $params Optional parameters (ttl, cache_method, stamp, etc)
      * @return Dj_App_Result
      * @throws Dj_App_Exception when cache_method names no known method
      */
@@ -669,6 +723,10 @@ class Dj_App_Cache
             ],
             'data' => $data,
         ];
+
+        if (!empty($params['stamp'])) {
+            $cache_data['meta']['stamp'] = $params['stamp'];
+        }
 
         $cache_method = Dj_App_Cache::getCacheMethod($params);
 

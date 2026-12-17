@@ -1445,6 +1445,61 @@ class Dj_App_File_Util_Test extends TestCase {
     }
 
     /**
+     * The stamp is the same while the files are, in whatever order they are listed, and another one
+     * after each kind of change: a size, a time alone, a name, a file more, a file less. A listed
+     * file that is gone, and an empty list, have a stamp too.
+     */
+    public function testGenerateFilesStampChangesWithTheFiles() {
+        $first_file = $this->test_dir . '/first.md';
+        $second_file = $this->test_dir . '/втори.md';
+        $renamed_file = $this->test_dir . '/renamed.md';
+        $first_write = Dj_App_File_Util::write($first_file, 'one');
+        $second_write = Dj_App_File_Util::write($second_file, 'two');
+        $this->assertTrue($first_write->isSuccess());
+        $this->assertTrue($second_write->isSuccess());
+
+        $files = [ $first_file, $second_file, ];
+        $reversed_files = [ $second_file, $first_file, ];
+        $start_stamp = Dj_App_File_Util::generateFilesStamp($files);
+        $reversed_stamp = Dj_App_File_Util::generateFilesStamp($reversed_files);
+
+        $this->assertNotEmpty($start_stamp);
+        $this->assertSame($start_stamp, $reversed_stamp, 'the order does not matter');
+
+        $stamps = [ $start_stamp, ];
+
+        $first_files = [ $first_file, ];
+        $stamps['a file less'] = Dj_App_File_Util::generateFilesStamp($first_files);
+
+        $first_time = filemtime($first_file);
+        $is_time_set = touch($first_file, $first_time - 60);
+        $this->assertTrue($is_time_set);
+        $stamps['another time'] = Dj_App_File_Util::generateFilesStamp($files);
+
+        $longer_write = Dj_App_File_Util::write($first_file, 'one more');
+        $this->assertTrue($longer_write->isSuccess());
+        $is_time_set = touch($first_file, $first_time);
+        $this->assertTrue($is_time_set);
+        $stamps['another size'] = Dj_App_File_Util::generateFilesStamp($files);
+
+        $is_renamed = rename($second_file, $renamed_file);
+        $this->assertTrue($is_renamed);
+        $stamps['a listed file is gone'] = Dj_App_File_Util::generateFilesStamp($files);
+
+        $renamed_files = [ $first_file, $renamed_file, ];
+        $stamps['another name'] = Dj_App_File_Util::generateFilesStamp($renamed_files);
+
+        $no_files = [];
+        $stamps['no files'] = Dj_App_File_Util::generateFilesStamp($no_files);
+        $no_files_again = Dj_App_File_Util::generateFilesStamp($no_files);
+
+        $unique_stamps = array_unique($stamps);
+
+        $this->assertSame($stamps, $unique_stamps, 'every change gives a stamp of its own');
+        $this->assertSame($stamps['no files'], $no_files_again, 'an empty list has one stamp');
+    }
+
+    /**
      * The lock is a file of its own beside the one it guards, and the guarded file is not
      * created or touched by taking it.
      */

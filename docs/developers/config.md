@@ -307,6 +307,28 @@ serialize reads only on a site set to `php_serialize`, so a site set to JSON nev
 After a site switches to JSON, its PHP serialize entries read as a miss once and are written
 again as JSON. After a switch back, its JSON entries keep working until they expire.
 
+### An entry made from files
+
+Data made from files goes stale when one of them changes, long before its `ttl` runs out. Give
+`get()` and `set()` the `stamp` of those files, and the entry is a miss as soon as one is edited,
+added, renamed or deleted:
+
+```php
+$params = [ 'plugin' => 'my-plugin', ];
+$params['stamp'] = Dj_App_File_Util::generateFilesStamp($files);
+
+$data = Dj_App_Cache::get($key, $params);
+
+if (empty($data)) {
+    $data = My_Plugin::loadFiles($files);
+    Dj_App_Cache::set($key, $data, $params);
+}
+```
+
+Take the stamp before the files are read, as above: one taken after would mark data from before an
+edit as current. The stamp can be any text that changes with the data, such as a version. A `get()`
+that names no stamp takes any entry.
+
 ## `app.*` — request and error handling
 
 | Key | Default | What it does |

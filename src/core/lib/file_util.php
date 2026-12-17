@@ -148,6 +148,40 @@ class Dj_App_File_Util {
     }
 
     /**
+     * The state a list of files is in, as a hash: it changes when one is edited, added, renamed or
+     * deleted. Made from each file's name, time and size, so no file is opened. The order
+     * of the list doesn't matter, since a dir is not always read in the same one.
+     * Dj_App_File_Util::generateFilesStamp();
+     *
+     * @param array $files
+     * @return string
+     */
+    public static function generateFilesStamp($files)
+    {
+        sort($files);
+
+        // Starts with a word, since an empty text, and '0' counts as one, would get a random hash
+        $state = 'files';
+
+        foreach ($files as $file) {
+            $state .= "\n" . $file;
+
+            // Deleted since it was listed
+            if (!is_file($file)) {
+                continue;
+            }
+
+            $file_time = filemtime($file);
+            $file_size = filesize($file);
+            $state .= ':' . $file_time . ':' . $file_size;
+        }
+
+        $stamp = Dj_App_Util::generateHash($state, 40);
+
+        return $stamp;
+    }
+
+    /**
      * Writes to a file and creates the dir if it doesn't exist.
      * Uses temp file + rename for atomic writes and permission preservation.
      * Dj_App_File_Util::write();
