@@ -160,6 +160,126 @@ class Dj_App_Request_Test extends TestCase
         $this->assertTrue($req_obj->isOptions());
     }
 
+    /**
+     * Pins that a tag the browser sent decides alone: a wrong one with the right date still gets
+     * the full answer, so a changed page saved within the same second is never missed. The marks a
+     * compressing web server leaves on the tag are not a difference.
+     */
+    public function testIsClientCopyCurrentByTag()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_SERVER['HTTP_IF_MODIFIED_SINCE'] = 'Thu, 17 Dec 2026 10:00:00 GMT';
+
+        $last_modified = gmmktime(10, 0, 0, 12, 17, 2026);
+
+        $copy_params = [
+            'etag' => '"5f3a"',
+            'last_modified' => $last_modified,
+        ];
+
+        $current_headers = [
+            '"5f3a"',
+            'W/"5f3a"',
+            '"5f3a-gzip"',
+            'W/"5f3a-gzip"',
+            '"5f3a-br"',
+            '"0b1c", "5f3a"',
+            ' "0b1c" ,W/"5f3a-gzip" ',
+            '*',
+        ];
+
+        foreach ($current_headers as $if_none_match) {
+            $_SERVER['HTTP_IF_NONE_MATCH'] = $if_none_match;
+            $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+            $this->assertTrue($is_current, "{$if_none_match} names the current version");
+        }
+
+        $old_headers = [
+            '"0b1c"',
+            '"5f3"',
+            '"5f3a2"',
+            '5f3a',
+            '"0b1c", "9d4e"',
+            '"5f3a-old"',
+        ];
+
+        foreach ($old_headers as $if_none_match) {
+            $_SERVER['HTTP_IF_NONE_MATCH'] = $if_none_match;
+            $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+            $this->assertFalse($is_current, "{$if_none_match} is not the current version, whatever the date says");
+        }
+
+        // An answer with a weak tag of its own, and one with no tag at all
+        $_SERVER['HTTP_IF_NONE_MATCH'] = '"5f3a-gzip"';
+        $copy_params['etag'] = 'W/"5f3a"';
+        $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+        $this->assertTrue($is_current);
+
+        unset($copy_params['etag']);
+        $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+        $this->assertFalse($is_current, 'a tag that cannot be compared gets the full answer');
+    }
+
+    /**
+     * Pins that the date decides only when the browser sent no tag, and that anything unclear gets
+     * the full answer.
+     */
+    public function testIsClientCopyCurrentByDate()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        unset($_SERVER['HTTP_IF_NONE_MATCH'], $_SERVER['HTTP_IF_MODIFIED_SINCE']);
+
+        $last_modified = gmmktime(10, 0, 0, 12, 17, 2026);
+
+        $copy_params = [
+            'etag' => '"5f3a"',
+            'last_modified' => $last_modified,
+        ];
+
+        $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+        $this->assertFalse($is_current, 'a first visit sends neither');
+
+        $date_cases = [
+            'Thu, 17 Dec 2026 10:00:00 GMT' => true,
+            'Thu, 17 Dec 2026 10:00:01 GMT' => true,
+            'Thu, 17 Dec 2026 09:59:59 GMT' => false,
+            'not a date' => false,
+        ];
+
+        foreach ($date_cases as $if_modified_since => $expected) {
+            $_SERVER['HTTP_IF_MODIFIED_SINCE'] = $if_modified_since;
+            $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+            $this->assertSame($expected, $is_current, $if_modified_since);
+        }
+
+        $_SERVER['HTTP_IF_MODIFIED_SINCE'] = 'Thu, 17 Dec 2026 10:00:00 GMT';
+
+        $_SERVER['REQUEST_METHOD'] = 'HEAD';
+        $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+        $this->assertTrue($is_current);
+
+        // The answer to a submitted form is never "you already have it"
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+        $this->assertFalse($is_current);
+
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        unset($copy_params['last_modified']);
+        $is_current = $req_obj->isClientCopyCurrent($copy_params);
+
+        $this->assertFalse($is_current, 'an answer with no date has nothing to compare');
+    }
+
     public function testWebPathDetectionWithForwardedPrefix()
     {
         // Test with single prefix

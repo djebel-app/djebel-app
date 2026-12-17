@@ -2020,6 +2020,53 @@ CLEAR_AND_REDIRECT_HTML;
         return $status_code;
     }
 
+    /**
+     * Whether the copy the browser already holds is still current, so a 304 with no body is enough.
+     * A tag the browser sent decides alone, and the date is read only when there is none: two
+     * versions saved within one second share a date, never a tag. Only a GET or a HEAD is answered
+     * with a 304.
+     *
+     * $req_obj->isClientCopyCurrent([ 'etag' => '"5f3a"', 'last_modified' => filemtime($file), ]);
+     * @param array $params etag (the ETag header's value, quotes included), last_modified (a unix
+     *                      time); what the answer does not have is left out
+     * @return bool
+     */
+    public function isClientCopyCurrent($params = [])
+    {
+        // Array lookups alone settle a first visit, the most common one: it sends neither header
+        if (!empty($_SERVER['HTTP_IF_NONE_MATCH'])) {
+            if (empty($params['etag'])) {
+                return false;
+            }
+        } elseif (empty($_SERVER['HTTP_IF_MODIFIED_SINCE']) || empty($params['last_modified'])) {
+            return false;
+        }
+
+        if (!$this->isGet() && !$this->isHead()) {
+            return false;
+        }
+
+        if (empty($_SERVER['HTTP_IF_NONE_MATCH'])) {
+            $client_time = Dj_App_Util::strtotime($_SERVER['HTTP_IF_MODIFIED_SINCE']);
+            $is_current = !empty($client_time) && $params['last_modified'] <= $client_time;
+
+            return $is_current;
+        }
+
+        // A web server that compresses the answer changes its tag on the way out, "5f3a" into
+        // "5f3a-gzip" (Apache) or W/"5f3a" (nginx), and the browser sends back what it got
+        $server_marks = [ 'W/"', '-gzip"', '-br"', ];
+        $etag = str_replace($server_marks, '"', $params['etag']);
+        $client_etags = str_replace($server_marks, '"', $_SERVER['HTTP_IF_NONE_MATCH']);
+        $client_etags = explode(',', $client_etags);
+        $client_etags = Dj_App_String_Util::trim($client_etags);
+
+        // * stands for any version
+        $is_current = in_array($etag, $client_etags) || in_array('*', $client_etags);
+
+        return $is_current;
+    }
+
     private $response_res_obj = null;
 
     /**
