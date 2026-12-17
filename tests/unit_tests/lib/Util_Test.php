@@ -2000,6 +2000,90 @@ META;
         $this->assertSame(7, Dj_App_Util::getField('neg', $params, '', Dj_App_Util::CAST_ABS_INT));
     }
 
+    /**
+     * Pins that a true or false default reads the value as a yes or no, in one call, on the direct
+     * key, another spelling, an alias list and a missing key alike, so no caller adds an
+     * isEnabled() line.
+     */
+    public function testGetFieldBoolDefaultReadsAYesOrNo()
+    {
+        $params = [ 'plain' => 'yes', 'errors-only' => 'false', 'Include_Deleted' => 'TRUE', 'dry_run' => '0', ];
+
+        $plain_val = Dj_App_Util::getField('plain', $params, false);
+
+        $this->assertTrue($plain_val, 'a yes word on the direct key');
+
+        $errors_only_val = Dj_App_Util::getField('errors_only', $params, true);
+
+        $this->assertFalse($errors_only_val, 'a no word on a dashed key, beating a true default');
+
+        $include_deleted_val = Dj_App_Util::getField('deleted|include_deleted', $params, false);
+
+        $this->assertTrue($include_deleted_val, 'a yes word found in another letter case');
+
+        $dry_run_val = Dj_App_Util::getField('dry_run', $params, true);
+
+        $this->assertFalse($dry_run_val, 'a zero is a no, beating a true default');
+
+        $missing_no_val = Dj_App_Util::getField('missing_flag', $params, false);
+
+        $this->assertFalse($missing_no_val);
+
+        $missing_yes_val = Dj_App_Util::getField('missing_flag', $params, true);
+
+        $this->assertTrue($missing_yes_val);
+    }
+
+    /**
+     * Pins that a float default gives a float on the direct key, another spelling and a missing
+     * key alike, so a price never comes back as text from one of them.
+     */
+    public function testGetFieldFloatDefaultReturnsAFloat()
+    {
+        $params = [ 'price' => '19.99', 'unit-price' => '3', ];
+
+        $price_val = Dj_App_Util::getField('price', $params, 1.5);
+
+        $this->assertSame(19.99, $price_val);
+
+        $unit_price_val = Dj_App_Util::getField('unit_price', $params, 1.5);
+
+        $this->assertSame(3.0, $unit_price_val);
+
+        $missing_val = Dj_App_Util::getField('missing_price', $params, 1.5);
+
+        $this->assertSame(1.5, $missing_val);
+    }
+
+    /**
+     * Pins the one place that turns a value into its default's type. Text and null leave the value
+     * alone, a list included, and a flag asks for an int whatever the default is.
+     */
+    public function testCastFieldFollowsTheDefaultsType()
+    {
+        $list = [ 'a', 'b', ];
+        $cast_int = Dj_App_Util::CAST_INT;
+        $cast_abs_int = Dj_App_Util::CAST_ABS_INT;
+
+        $cases = [
+            'text' => [ 'val' => '42', 'default_val' => '', 'flags' => 0, 'expected' => '42', ],
+            'null keeps a list' => [ 'val' => $list, 'default_val' => null, 'flags' => 0, 'expected' => $list, ],
+            'int' => [ 'val' => '42', 'default_val' => 0, 'flags' => 0, 'expected' => 42, ],
+            'float' => [ 'val' => '4.2', 'default_val' => 1.5, 'flags' => 0, 'expected' => 4.2, ],
+            'list' => [ 'val' => '42', 'default_val' => [], 'flags' => 0, 'expected' => [ '42', ], ],
+            'a no word' => [ 'val' => 'false', 'default_val' => true, 'flags' => 0, 'expected' => false, ],
+            'CAST_INT' => [ 'val' => '-7', 'default_val' => '', 'flags' => $cast_int, 'expected' => -7, ],
+            'CAST_ABS_INT' => [ 'val' => '-7', 'default_val' => '', 'flags' => $cast_abs_int, 'expected' => 7, ],
+            'a flag beats a float' => [ 'val' => '4.2', 'default_val' => 1.5, 'flags' => $cast_int, 'expected' => 4, ],
+        ];
+
+        foreach ($cases as $label => $case) {
+            $cast_val = Dj_App_Util::castField($case['val'], $case['default_val'], $case['flags']);
+
+            $this->assertSame($case['expected'], $cast_val, $label);
+        }
+    }
+
     public function testGetFieldZeroValueSurvives()
     {
         $params = [ 'month' => '0', ];

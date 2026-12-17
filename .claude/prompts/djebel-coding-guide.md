@@ -598,6 +598,12 @@ This is a **production framework** running on live sites. Breaking changes break
   // ONLY pass custom defaults when you need a specific non-empty value
   $page = $req_obj->get('page', 1);  // Default to page 1
   $limit = $req_obj->get('limit', 10);  // Default to 10 items
+
+  // The default's type decides what get() returns: text, int, float, bool or array.
+  // null returns the value as it was sent, text or a list
+  $tags = $req_obj->get('tags', []);
+  $agree = $req_obj->get('agree', false);
+  $filter = $req_obj->get('filter', null);
   ```
 
 - **String operations**: Use `Dj_App_String_Util::trim()` instead of PHP's `trim()`
@@ -950,14 +956,10 @@ if (!in_array($url_host, $allowed_domains)) {
 ### Array Input Validation
 
 ```php
-// CORRECT - Validate array structure
+// CORRECT - An array default gives an array, whatever was sent. Without one, get() never returns
+// a list, so ?name[]=x can't reach code that expects text
 $req_obj = Dj_App_Request::getInstance();
 $tags = $req_obj->get('tags', []);
-
-// Ensure it's an array
-if (!is_array($tags)) {
-    $tags = [];
-}
 
 // Limit array size to prevent DoS - BEFORE any per-element work
 $tags_max_count = 50;
@@ -984,13 +986,12 @@ foreach ($tags as $tag) {
 ### Boolean Input Validation
 
 ```php
-// CORRECT - Use framework methods
+// CORRECT - A true or false default reads the field as a yes or no: 1, true, yes and on are a yes
 $req_obj = Dj_App_Request::getInstance();
-$inp_enabled = $req_obj->get('enabled');
-$is_enabled = Dj_App_Util::isEnabled($inp_enabled);
+$is_enabled = $req_obj->get('enabled', false);
 
-// Or for disabled check
-$is_disabled = Dj_App_Util::isDisabled($inp_enabled);
+// The default answers only when nothing was sent, so here 'no' still switches it off
+$is_enabled = $req_obj->get('enabled', true);
 ```
 
 ---

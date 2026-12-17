@@ -1806,14 +1806,15 @@ class Dj_App_Util {
     /**
      * Gets field from the params. The key can partially match internal vars —
      * the dash and underscore forms of a key are interchangeable in BOTH
-     * directions, and casting follows the default's TYPE (int / array) or the
-     * explicit flags (CAST_INT, CAST_ABS_INT, PARTIAL_MATCH).
+     * directions, and casting follows the default's TYPE (int / float / array / bool) or
+     * the explicit flags (CAST_INT, CAST_ABS_INT).
      * Dj_App_Util::getField();
      * @param string|array $field Field name(s) to search for (can be comma/pipe separated)
      * @param array $params Array to search in
-     * @param mixed $default_val Default value if field not found
+     * @param mixed $default_val Default value if field not found. Its type decides the read: 0 an
+     *                           int, 1.5 a float, [] a list, and true or false a yes or no.
      * @param int $flags Optional flags (CAST_INT, CAST_ABS_INT, PARTIAL_MATCH)
-     * @return string|array|object
+     * @return string|array|object|int|float|bool
      */
     public static function getField($field, $params = [], $default_val = '', $flags = 0) {
         if (empty($field)) {
@@ -1825,12 +1826,6 @@ class Dj_App_Util {
         }
 
         $params = (array) $params;
-
-        // Cast intent — from the default's TYPE (int / array) and the explicit
-        // $flags. Computed once; reused by every cast site below.
-        $cast_to_int = is_int($default_val) || ($flags & self::CAST_INT) || ($flags & self::CAST_ABS_INT);
-        $cast_to_array = is_array($default_val);
-        $cast_abs = $flags & self::CAST_ABS_INT;
 
         // Fast path: a plain single-token field that's a direct key hit — the
         // overwhelmingly common call. Skips the split/clean pipeline (~80% of the
@@ -1844,14 +1839,9 @@ class Dj_App_Util {
 
             $field_val = $params[$field];
 
-            if ($cast_to_array) {
-                $field_val = (array) $field_val;
-            } elseif ($cast_to_int) {
-                $field_val = (int) $field_val;
-
-                if ($cast_abs) {
-                    $field_val = abs($field_val);
-                }
+            // Nearly every read asks for text, so it doesn't even pay for the call.
+            if ($default_val !== '' || !empty($flags)) {
+                $field_val = Dj_App_Util::castField($field_val, $default_val, $flags);
             }
 
             return $field_val;
@@ -1951,16 +1941,7 @@ class Dj_App_Util {
                     continue;
                 }
 
-                // Cast to match the default's type (int / array), or the explicit flags.
-                if ($cast_to_array) {
-                    $field_val = (array) $field_val;
-                } elseif ($cast_to_int) {
-                    $field_val = (int) $field_val;
-
-                    if ($cast_abs) {
-                        $field_val = abs($field_val);
-                    }
-                }
+                $field_val = Dj_App_Util::castField($field_val, $default_val, $flags);
 
                 return $field_val;
             }
@@ -2055,18 +2036,36 @@ class Dj_App_Util {
             $result = $default_val;
         }
 
-        // Cast to match the default's type (int / array), or the explicit flags.
-        if ($cast_to_array) {
-            $result = (array) $result;
-        } elseif ($cast_to_int) {
-            $result = (int) $result;
-
-            if ($cast_abs) {
-                $result = abs($result);
-            }
-        }
+        $result = Dj_App_Util::castField($result, $default_val, $flags);
 
         return $result;
+    }
+
+    /**
+     * Casts a value to the type of the default it is read with, or to an int when a flag says so.
+     * A text or null default leaves the value as it is.
+     * Dj_App_Util::castField();
+     * @param mixed $val
+     * @param mixed $default_val 0 gives an int, 1.5 a float, [] a list, true or false a yes or no
+     * @param int $flags CAST_INT, CAST_ABS_INT
+     * @return mixed
+     */
+    public static function castField($val, $default_val = '', $flags = 0) {
+        if (is_array($default_val)) {
+            $val = (array) $val;
+        } elseif (is_bool($default_val)) { // a plain cast would read the word false as true
+            $val = Dj_App_Util::isEnabled($val);
+        } elseif (is_int($default_val) || ($flags & (self::CAST_INT | self::CAST_ABS_INT))) {
+            $val = (int) $val;
+
+            if ($flags & self::CAST_ABS_INT) {
+                $val = abs($val);
+            }
+        } elseif (is_float($default_val)) {
+            $val = (float) $val;
+        }
+
+        return $val;
     }
 
     /**

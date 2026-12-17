@@ -440,7 +440,12 @@ class Dj_App_Request {
      * @return bool
      */
     public function valueMatches($key = '', $checked_val = '', $default = '') {
-        $val = $this->get($key, $default);
+        // null asks for the value as sent: a text read would call ?x[]=1 blank, and blank matches blank.
+        $val = $this->get($key, null);
+
+        if (is_null($val)) {
+            $val = $default;
+        }
 
         // ?x[]=1 arrives as an array, which equals no text and would throw in strcasecmp().
         if (is_array($val) || is_array($checked_val)) {
@@ -509,8 +514,15 @@ class Dj_App_Request {
      * $req_obj->get();
      * check for multiple fields and return when once matches.
      * ->get('contact_form_msg|msg|message')
-     * The default states the type that comes back: ->get('page', 1) returns an int,
-     * ->get('tags', []) an array.
+     * The default states the type that comes back, whatever was sent:
+     *   ->get('name')         text; '' when nothing was sent
+     *   ->get('tags', [])     a list; a single value comes back as a list of one
+     *   ->get('page', 1)      an int
+     *   ->get('price', 1.5)   a float
+     *   ->get('agree', false) true or false, read by Dj_App_Util::isEnabled()
+     *   ->get('filter', null) the value as it was sent, text or a list; null when there is none
+     * A missing or blank field gives the default, and so does a list sent to a read that takes
+     * none: ?name[]=x is no name.
      * @param string $key
      * @param mixed $default
      * @param int $force_type self::INT, self::FLOAT; a type named here wins over the default's
@@ -523,42 +535,58 @@ class Dj_App_Request {
 
         $key = Dj_App_String_Util::trim($key);
         $sep = $this->getSep($key);
-        $val = $default;
+        $req_keys = [ $key, ];
 
         // ->get('contact_form_msg|msg|message')
         if (!empty($sep)) { // checking for multiple keys
             $separators = $this->getSeparators();
-            
+
             // Replace all separators with comma, then split by comma
             $normalized_key = str_replace($separators, ',', $key);
-            $multiple_keys = explode(',', $normalized_key);
-            $multiple_keys = Dj_App_String_Util::trim($multiple_keys);
-            $multiple_keys = array_unique($multiple_keys);
+            $req_keys = explode(',', $normalized_key);
+            $req_keys = Dj_App_String_Util::trim($req_keys);
+            $req_keys = array_unique($req_keys);
+        }
 
-            foreach ($multiple_keys as $loop_key) {
-                $loop_val = $this->get($loop_key); // recursion!
+        $val = $default;
 
-                // A missing or blank key comes back as '', so a '0' counts as found.
-                if ($loop_val != '') {
-                    $val = $loop_val;
-                    break;
+        foreach ($req_keys as $req_key) {
+            if (!isset($this->data[$req_key])) {
+                continue;
+            }
+
+            $req_val = $this->data[$req_key];
+
+            // A visitor can turn any field into a list, and as a number that list would read as 1.
+            if (is_array($req_val)) {
+                $takes_list = empty($force_type) && ( is_array($default) || is_null($default) );
+
+                if (!$takes_list) {
+                    continue;
                 }
             }
-        } elseif (isset($this->data[$key])) {
-            $req_val = $this->data[$key];
+
+            // Ahead of the casts: the trim hands back text, so after them a number would be a string again.
+            $req_val = Dj_App_String_Util::trim($req_val);
 
             // A zero is a value the visitor sent (?enabled=0 means off); only a blank field takes the default.
             if (!empty($req_val) || is_numeric($req_val)) {
                 $val = $req_val;
+                break;
             }
         }
 
-        // Ahead of the casts: the trim hands back text, so after them a number would be a string again.
-        $val = Dj_App_String_Util::trim($val);
+        // Only a read that names no type follows its default: get('price', 0, self::FLOAT) stays a float.
+        if (empty($force_type)) {
+            // Nearly every read asks for text, so it doesn't even pay for the call.
+            if ($default !== '') {
+                $val = Dj_App_Util::castField($val, $default);
+            }
 
-        // An int default asks for an int back, so a caller needs no flag. Only a read that names
-        // no type is inferred: get('price', 0, self::FLOAT) stays a float.
-        if ( ( $force_type & self::INT ) || ( empty($force_type) && is_int($default) ) ) {
+            return $val;
+        }
+
+        if ( $force_type & self::INT ) {
             $val = intval($val);
 
             if ( $val == 0 && $force_type & self::EMPTY_STR ) {
@@ -575,7 +603,7 @@ class Dj_App_Request {
         }
 
         if (is_array($default)) { // smart cast to array if the default val is array.
-            $val = $val == '' ? $default : (array) $val;
+            $val = (array) $val;
         }
 
         return $val;
@@ -644,6 +672,11 @@ class Dj_App_Request {
         $use_wp_kees = function_exists('wp_kses');
 
         if ( is_scalar( $data ) ) {
+            // A JSON body can send a real false. As text it is blank, which reads as never sent.
+            if ($data === false) {
+                $data = '0';
+            }
+
             // rm null char jic
             $data = str_replace( chr(0), '', $data );
 

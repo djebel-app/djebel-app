@@ -940,6 +940,185 @@ class Dj_App_Request_Test extends TestCase
     }
 
     /**
+     * Pins that a float default is enough to get a float back, a zero included.
+     */
+    public function testGetFloatDefaultReturnsAFloat()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        try {
+            $req_obj->set('price', '19.99');
+
+            $price_val = $req_obj->get('price', 1.5);
+
+            $this->assertSame(19.99, $price_val);
+
+            $req_obj->set('price', '0');
+
+            $zero_val = $req_obj->get('price', 1.5);
+
+            $this->assertSame(0.0, $zero_val, 'a zero that was sent beats the default');
+        } finally {
+            $req_obj->set('price', null);
+        }
+    }
+
+    /**
+     * Pins that a true or false default reads the field as a yes or no. A plain cast would read the
+     * words false, no and off as true. A ticked checkbox sends the word on.
+     */
+    public function testGetBoolDefaultReadsAYesOrNo()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        $cases = [
+            [ 'value' => '1', 'expected' => true, ],
+            [ 'value' => 'true', 'expected' => true, ],
+            [ 'value' => 'Yes', 'expected' => true, ],
+            [ 'value' => 'on', 'expected' => true, ],
+            [ 'value' => '0', 'expected' => false, ],
+            [ 'value' => 'false', 'expected' => false, ],
+            [ 'value' => 'No', 'expected' => false, ],
+            [ 'value' => 'off', 'expected' => false, ],
+            [ 'value' => 'maybe', 'expected' => false, ],
+        ];
+
+        try {
+            foreach ($cases as $case) {
+                $req_obj->set('agree', $case['value']);
+
+                // The opposite default, so an answer that only echoes the default fails.
+                $opposite_default = !$case['expected'];
+                $agree_val = $req_obj->get('agree', $opposite_default);
+
+                $this->assertSame($case['expected'], $agree_val, "sent: {$case['value']}");
+            }
+        } finally {
+            $req_obj->set('agree', null);
+        }
+    }
+
+    /**
+     * Pins that a missing, blank or spaces-only field gives the default with its type intact: false
+     * stays false and never becomes an empty text.
+     */
+    public function testGetDefaultKeepsItsTypeWhenNothingIsSent()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $defaults = [ 'word', 7, 1.5, true, false, null, [ 'd', ], ];
+        $nothing_keys = [ 'missing_key', 'blank', 'spaces', 'missing_key|blank|spaces', ];
+
+        try {
+            $req_obj->set('blank', '');
+            $req_obj->set('spaces', '   ');
+
+            foreach ($defaults as $default) {
+                foreach ($nothing_keys as $nothing_key) {
+                    $nothing_val = $req_obj->get($nothing_key, $default);
+
+                    $this->assertSame($default, $nothing_val, "key: {$nothing_key}");
+                }
+            }
+        } finally {
+            $req_obj->set('blank', null);
+            $req_obj->set('spaces', null);
+        }
+    }
+
+    /**
+     * Pins that ?name[]=x never hands a list to a read that takes none: cast to a number it would
+     * be 1, the id of a real record. Only an array or a null default gets the list.
+     */
+    public function testGetGivesAListOnlyToAReadThatTakesOne()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        try {
+            $req_obj->set('name', [ 'x', ]);
+            $req_obj->set('nick', 'shorty');
+
+            $text_val = $req_obj->get('name');
+
+            $this->assertSame('', $text_val, 'text, not null and not a list');
+
+            $id_val = $req_obj->get('name', 0);
+
+            $this->assertSame(0, $id_val);
+
+            $forced_id_val = $req_obj->get('name', '', Dj_App_Request::INT);
+
+            $this->assertSame(0, $forced_id_val);
+
+            $price_val = $req_obj->get('name', 1.5);
+
+            $this->assertSame(1.5, $price_val);
+
+            $agree_val = $req_obj->get('name', false);
+
+            $this->assertFalse($agree_val);
+
+            $next_key_val = $req_obj->get('name|nick');
+
+            $this->assertSame('shorty', $next_key_val, 'the next name in the list answers');
+
+            $list_val = $req_obj->get('name', []);
+
+            $this->assertSame([ 'x', ], $list_val);
+
+            $as_sent_val = $req_obj->get('name', null);
+
+            $this->assertSame([ 'x', ], $as_sent_val);
+        } finally {
+            $req_obj->set('name', null);
+            $req_obj->set('nick', null);
+        }
+    }
+
+    /**
+     * Pins that a doubled separator is skipped. An empty name asks get() for the whole request.
+     */
+    public function testGetSkipsAnEmptyNameInTheList()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        try {
+            $req_obj->set('word', 'yes');
+
+            $word_val = $req_obj->get('missing_key||word');
+
+            $this->assertSame('yes', $word_val);
+        } finally {
+            $req_obj->set('word', null);
+        }
+    }
+
+    /**
+     * Pins that a false in a JSON body is a value the client sent, so it beats a true default.
+     */
+    public function testSanitizeDataKeepsAJsonFalse()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        try {
+            $json_data = Dj_App_String_Util::jsonDecode('{"agree": false, "terms": true}');
+            $clean_data = $req_obj->sanitizeData($json_data);
+
+            $req_obj->set('agree', $clean_data['agree']);
+            $agree_val = $req_obj->get('agree', true);
+
+            $this->assertFalse($agree_val);
+
+            $req_obj->set('terms', $clean_data['terms']);
+            $terms_val = $req_obj->get('terms', false);
+
+            $this->assertTrue($terms_val);
+        } finally {
+            $req_obj->set('agree', null);
+            $req_obj->set('terms', null);
+        }
+    }
+
+    /**
      * url() prepends the web path to a module path on a subdir mount.
      */
     public function testUrlPrependsWebPathForSubdir()
@@ -1231,6 +1410,10 @@ class Dj_App_Request_Test extends TestCase
             $array_val_res = $req_obj->valueMatches('compare_list_val', 'Array');
 
             $this->assertFalse($array_val_res);
+
+            $blank_res = $req_obj->valueMatches('compare_list_val', '');
+
+            $this->assertFalse($blank_res, 'a list is not a blank field');
 
             $req_obj->set('compare_state', 'Array');
 
