@@ -540,10 +540,18 @@ class Dj_App_String_Util
             return '';
         }
 
-        $page = substr($page, 0, 100);
+        // Counted in bytes, and never cuts through a letter that takes more than one
+        $page = mb_strcut($page, 0, 100, 'UTF-8');
 
-        // Sanitize via the shared helper — fast-paths clean input (alnum + _ + -).
-        $page = Dj_App_String_Util::sanitizeAlphaNumericExt($page);
+        // A broken byte becomes ?, since the pattern below returns null for text that is not valid UTF-8
+        $page = mb_scrub($page, 'UTF-8');
+
+        // A plain Latin page, the most common one, needs no pattern
+        if (!Dj_App_String_Util::isAlphaNumericExt($page)) {
+            // Anything but a letter, its accents or a digit, of any alphabet, or _ and -:
+            // "за нас!" becomes "за_нас_", "café" stays
+            $page = preg_replace('#[^\p{L}\p{M}\p{N}_-]+#u', '_', $page);
+        }
 
         $page = Dj_App_String_Util::singlefy($page, '_-');
         $page = Dj_App_String_Util::trim($page, '_-');

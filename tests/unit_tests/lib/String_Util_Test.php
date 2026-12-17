@@ -1205,9 +1205,11 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertEquals('a_b_c', Dj_App_String_Util::formatPageSlug('@a#b$c%'));
         $this->assertEquals('test_page_1', Dj_App_String_Util::formatPageSlug('test&page=1'));
 
-        // unicode / non-ascii
-        $this->assertEquals('caf', Dj_App_String_Util::formatPageSlug('café'));
-        $this->assertEquals('ber-uns', Dj_App_String_Util::formatPageSlug('über-uns'));
+        $slug = Dj_App_String_Util::formatPageSlug('café');
+        $this->assertSame('café', $slug);
+
+        $slug = Dj_App_String_Util::formatPageSlug('über-uns');
+        $this->assertSame('über-uns', $slug);
 
         // only special chars → empty after trim
         $this->assertEmpty(Dj_App_String_Util::formatPageSlug('!!!@@@###'));
@@ -1229,6 +1231,44 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertEmpty(Dj_App_String_Util::formatPageSlug('.'));
         $this->assertEmpty(Dj_App_String_Util::formatPageSlug('_'));
         $this->assertEmpty(Dj_App_String_Util::formatPageSlug('-'));
+    }
+
+    /**
+     * Losing a whole segment would move the next part of the address into its place.
+     */
+    public function testFormatPageSlugUnicode() {
+        $segments = [ 'ТЕСТ', 'СВ9031ТХ', 'CВ9031TX', 'WÜ1234', "cafe\u{0301}", 'страница٣', ];
+
+        foreach ($segments as $segment) {
+            $slug = Dj_App_String_Util::formatPageSlug($segment);
+            $this->assertSame($segment, $slug);
+        }
+
+        $slug = Dj_App_String_Util::formatPageSlug('за нас!');
+        $this->assertSame('за_нас', $slug);
+
+        $slug = Dj_App_String_Util::formatPageSlug("ab\x80cd");
+        $this->assertSame('ab_cd', $slug);
+
+        // ctype_alnum() on a Mac takes a lone \xFF for a letter
+        $slug = Dj_App_String_Util::formatPageSlug("A\xFFB");
+        $this->assertSame('A_B', $slug);
+
+        $slug = Dj_App_String_Util::formatPageSlug("\xFF\xFE");
+        $this->assertEmpty($slug);
+    }
+
+    /**
+     * A two-byte letter starting at byte 100 must stay out of the slug altogether.
+     */
+    public function testFormatPageSlugUnicodeByteLimit() {
+        $letters = str_repeat('Я', 50);
+        $slug = Dj_App_String_Util::formatPageSlug($letters . 'Б');
+        $this->assertSame($letters, $slug);
+
+        $letters = str_repeat('Я', 49);
+        $slug = Dj_App_String_Util::formatPageSlug('A' . $letters . 'Б');
+        $this->assertSame('A' . $letters, $slug);
     }
 
     public function testFormatPageSlugDeepDirPaths()
@@ -1317,7 +1357,8 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertEquals('file_etc_passwd', Dj_App_String_Util::formatPageSlug('file:///etc/passwd'));
 
         // mixed chaos
-        $this->assertEquals('p_ge_wi_h_ll-s_rts', Dj_App_String_Util::formatPageSlug('<p@ge/wi%h/àll-sörts!>'));
+        $slug = Dj_App_String_Util::formatPageSlug('<p@ge/wi%h/àll-sörts!>');
+        $this->assertSame('p_ge_wi_h_àll-sörts', $slug);
         $this->assertEquals('x_y', Dj_App_String_Util::formatPageSlug('  ///x...///...y///  '));
     }
 
