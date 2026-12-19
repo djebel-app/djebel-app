@@ -184,6 +184,8 @@ class Dj_App_File_Util {
     /**
      * Writes to a file and creates the dir if it doesn't exist.
      * Uses temp file + rename for atomic writes and permission preservation.
+     * An append adds to the file in place, under a lock, so what several processes append at the
+     * same moment all stays; one that fails midway reports it and may leave part of its data.
      * Dj_App_File_Util::write();
      * @param string $file
      * @param string|mixed $data
@@ -214,8 +216,11 @@ class Dj_App_File_Util {
             $secure = !empty($extra_opts['secure']);
             $file_perm = $secure ? self::SECURE_FILE_PERM : self::DEFAULT_FILE_PERM;
 
-            // Use temp file approach for existing files
-            if (file_exists($file)) {
+            $is_existing_file = file_exists($file);
+
+            // Use temp file approach for existing files. An append adds to the file in place
+            // instead: a copy misses what others append meanwhile, and the rename drops it.
+            if ($is_existing_file && !($input_flags & FILE_APPEND)) {
                 $perms = fileperms($file);
 
                 // Exactly 4 fraction digits zero-filled on the RIGHT: a float cast drops
@@ -226,15 +231,6 @@ class Dj_App_File_Util {
                 $microtime_fmt = sprintf('%.4f', $microtime_fmt);
 
                 $tmp_file = $file . '.dj_tmp.' . $microtime_fmt;
-
-                // For append mode, copy existing file to temp first
-                if ($input_flags & FILE_APPEND) {
-                    $copy_res = copy($file, $tmp_file);
-
-                    if (!$copy_res) {
-                        throw new Dj_App_File_Util_Exception("Couldn't copy file to temp", ['file' => $file, 'tmp_file' => $tmp_file]);
-                    }
-                }
 
                 // file_put_contents answers with the bytes written, or false. ONE comparison
                 // settles every outcome: false, a SHORT count that leaves a truncated file,
@@ -266,7 +262,7 @@ class Dj_App_File_Util {
                     $chmod_res = chmod($file, $target_perm);
                 }
             } else {
-                // File doesn't exist, write directly. Same one comparison as the temp path.
+                // A new file, or an append: write directly. Same one comparison as the temp path.
                 $written_bytes = file_put_contents($file, $buff, $flags);
                 $expected_bytes = strlen($buff);
 
@@ -278,7 +274,10 @@ class Dj_App_File_Util {
                     ]);
                 }
 
-                $chmod_res = chmod($file, $file_perm);
+                // Secure writes force owner-only; otherwise an appended file keeps its own perms.
+                if (!$is_existing_file || $secure) {
+                    $chmod_res = chmod($file, $file_perm);
+                }
             }
 
             $res_obj->status = true;

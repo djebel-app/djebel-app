@@ -184,6 +184,105 @@ class Dj_App_File_Util_Test extends TestCase {
         $this->assertEquals($expected, file_get_contents($test_file));
     }
 
+    /**
+     * Pins that an append keeps what others append at the same moment: every line of every
+     * process stays, whether the file is already there or they all create it together. Most of
+     * them used to be lost while the write reported success.
+     */
+    public function testWriteAppendAtOnceFromSeveralProcessesKeepsEveryLine()
+    {
+        $bootstrap_file = dirname(__DIR__, 2) . '/bootstrap.php';
+        $child_file = dirname(__DIR__) . '/data/file_util/append_lines.php';
+        $process_count = 8;
+        $lines_per_process = 5;
+        $expected_count = $process_count * $lines_per_process;
+        $initial_contents = [ 'new_file' => '', 'existing_file' => "ред 0\n", ];
+
+        $quiet_streams = [
+            1 => [ 'file', '/dev/null', 'w', ],
+            2 => [ 'file', '/dev/null', 'w', ],
+        ];
+
+        foreach ($initial_contents as $case => $initial_content) {
+            $go_file = $this->test_dir . '/go_' . $case;
+            $shared_file = $this->test_dir . '/' . $case . '.txt';
+            $initial_lines_count = 0;
+            $procs = [];
+
+            if (!empty($initial_content)) {
+                $initial_lines_count = 1;
+                $write_res_obj = Dj_App_File_Util::write($shared_file, $initial_content);
+
+                $this->assertTrue($write_res_obj->isSuccess(), 'the shared file was written');
+            }
+
+            for ($child_num = 0; $child_num < $process_count; $child_num++) {
+                $child_cmd = [ PHP_BINARY, $child_file, $bootstrap_file, $go_file, $shared_file, $lines_per_process, ];
+                $proc = proc_open($child_cmd, $quiet_streams, $pipes);
+
+                $this->assertIsResource($proc, 'a child process started');
+
+                $procs[] = $proc;
+            }
+
+            // Every child is booted and waiting by now, so they all start writing together.
+            usleep(400000);
+
+            $is_touched = touch($go_file);
+
+            $this->assertTrue($is_touched, 'the start file was made');
+
+            foreach ($procs as $proc) {
+                $child_exit_code = proc_close($proc);
+
+                $this->assertSame(0, $child_exit_code, "$case: every append reports success");
+            }
+
+            $stored_lines = file($shared_file, FILE_IGNORE_NEW_LINES);
+            $unique_lines = array_unique($stored_lines);
+
+            $this->assertCount($initial_lines_count + $expected_count, $stored_lines, "$case: no line is lost");
+            $this->assertCount($initial_lines_count + $expected_count, $unique_lines, "$case: no line is cut or doubled");
+        }
+    }
+
+    /**
+     * Pins the permissions after an append: the file keeps its own, unless the write is a secure
+     * one, which makes it the owner's alone.
+     */
+    public function testWriteAppendKeepsThePermissions()
+    {
+        $test_file = $this->test_dir . '/write_append_perms.txt';
+        $write_res_obj = Dj_App_File_Util::write($test_file, "Line 1\n");
+
+        $this->assertTrue($write_res_obj->isSuccess(), 'the fixture file was written');
+
+        $chmod_res = chmod($test_file, 0640);
+
+        $this->assertTrue($chmod_res, 'the fixture file got its own permissions');
+
+        $write_params = [ 'flags' => FILE_APPEND, ];
+        $append_res_obj = Dj_App_File_Util::write($test_file, "Line 2\n", $write_params);
+
+        $this->assertTrue($append_res_obj->isSuccess());
+
+        clearstatcache(true, $test_file);
+        $perms = fileperms($test_file) & 0777;
+
+        $this->assertSame(0640, $perms, 'an append keeps the permissions of the file');
+
+        $write_params['secure'] = 1;
+        $secure_res_obj = Dj_App_File_Util::write($test_file, "Line 3\n", $write_params);
+
+        $this->assertTrue($secure_res_obj->isSuccess());
+
+        clearstatcache(true, $test_file);
+        $secure_perms = fileperms($test_file) & 0777;
+
+        $this->assertSame(Dj_App_File_Util::SECURE_FILE_PERM, $secure_perms, 'a secure append makes it owner-only');
+        $this->assertStringEqualsFile($test_file, "Line 1\nLine 2\nLine 3\n");
+    }
+
     public function testWriteArrayData()
     {
         $test_file = $this->test_dir . '/write_array.json';
