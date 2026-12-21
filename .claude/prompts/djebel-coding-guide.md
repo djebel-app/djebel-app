@@ -176,8 +176,8 @@ echo $_REQUEST['title']; // XSS vulnerability!
 
 ```php
 // CORRECT - Small buffer, only read what's needed
-$buffer_size = 512; // Frontmatter is typically < 512 bytes
-$read_res_obj = Dj_App_File_Util::readPartially($file, $buffer_size);
+$read_params = [ 'len_bytes' => 512, ]; // Frontmatter is typically < 512 bytes
+$read_res_obj = Dj_App_File_Util::readPartially($file, $read_params);
 
 if ($read_res_obj->isError()) {
     return $read_res_obj;
@@ -810,9 +810,9 @@ This is a **production framework** running on live sites. Breaking changes break
 
 - **Buffer size optimization**: When working with large buffers, use the smallest buffer size that gives reliable results
   ```php
-  // CORRECT - Read only what we need (frontmatter is typically in first 512 bytes)
-  $buffer_size = 512;
-  $read_res_obj = Dj_App_File_Util::readPartially($file, $buffer_size);
+  // CORRECT - Read only what we need: up to the line that closes the front matter, never past 64 KB
+  $read_params = [ 'len_bytes' => 64 * 1024, 'until' => "\n---", ];
+  $read_res_obj = Dj_App_File_Util::readPartially($file, $read_params);
 
   if ($read_res_obj->isError()) {
       return $read_res_obj;

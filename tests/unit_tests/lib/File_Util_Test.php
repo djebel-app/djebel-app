@@ -54,7 +54,8 @@ class Dj_App_File_Util_Test extends TestCase {
         $content = 'Hello World';
         file_put_contents($test_file, $content);
 
-        $res_obj = Dj_App_File_Util::readPartially($test_file, 1024);
+        $read_params = [ 'len_bytes' => 1024, ];
+        $res_obj = Dj_App_File_Util::readPartially($test_file, $read_params);
 
         $this->assertTrue($res_obj->status);
         $this->assertEquals($content, $res_obj->output);
@@ -66,7 +67,8 @@ class Dj_App_File_Util_Test extends TestCase {
         $content = str_repeat('A', 50000); // 50KB
         file_put_contents($test_file, $content);
 
-        $res_obj = Dj_App_File_Util::readPartially($test_file, 1024 * 1024); // 1MB limit
+        $read_params = [ 'len_bytes' => 1024 * 1024, ]; // 1MB limit
+        $res_obj = Dj_App_File_Util::readPartially($test_file, $read_params);
 
         $this->assertTrue($res_obj->status);
         $this->assertEquals($content, $res_obj->output);
@@ -79,7 +81,8 @@ class Dj_App_File_Util_Test extends TestCase {
         $content = str_repeat('B', 20000); // 20KB
         file_put_contents($test_file, $content);
 
-        $res_obj = Dj_App_File_Util::readPartially($test_file, 10000); // Read only 10KB
+        $read_params = [ 'len_bytes' => 10000, ]; // Read only 10KB
+        $res_obj = Dj_App_File_Util::readPartially($test_file, $read_params);
 
         $this->assertTrue($res_obj->status);
         $this->assertEquals(10000, strlen($res_obj->output));
@@ -92,7 +95,8 @@ class Dj_App_File_Util_Test extends TestCase {
         $content = '0123456789ABCDEFGHIJ';
         file_put_contents($test_file, $content);
 
-        $res_obj = Dj_App_File_Util::readPartially($test_file, 5, 10);
+        $read_params = [ 'len_bytes' => 5, 'seek_bytes' => 10, ];
+        $res_obj = Dj_App_File_Util::readPartially($test_file, $read_params);
 
         $this->assertTrue($res_obj->status);
         $this->assertEquals('ABCDE', $res_obj->output);
@@ -102,9 +106,112 @@ class Dj_App_File_Util_Test extends TestCase {
     {
         $test_file = $this->test_dir . '/nonexistent.txt';
 
-        $res_obj = Dj_App_File_Util::readPartially($test_file, 1024);
+        $read_params = [ 'len_bytes' => 1024, ];
+        $res_obj = Dj_App_File_Util::readPartially($test_file, $read_params);
 
         $this->assertTrue($res_obj->isError());
+    }
+
+    /**
+     * The block size the until tests read with: a few bytes, so a small committed fixture spans
+     * several blocks.
+     * @param int $buff_size
+     * @return int
+     */
+    public function filterTinyReadBuffer($buff_size)
+    {
+        return 8;
+    }
+
+    /**
+     * Pins the defaults every plugin header read relies on: the first 2 KB, from the file's start.
+     */
+    public function testReadPartiallyReadsTheFirst2KbByDefault()
+    {
+        $res_obj = Dj_App_File_Util::readPartially(__FILE__);
+
+        $this->assertTrue($res_obj->isSuccess());
+        $this->assertSame(2048, strlen($res_obj->output));
+        $this->assertStringStartsWith("<?php\n", $res_obj->output, 'the read starts at the first byte');
+    }
+
+    /**
+     * Pins that until stops the read with the block that completes the text, including text that
+     * starts at the end of one block and finishes in the next, which a search of the newest block
+     * alone would miss.
+     */
+    public function testReadPartiallyStopsAfterTheBlockThatHoldsUntil()
+    {
+        $fixture_file = dirname(__DIR__) . '/data/file_util/read_until_split.txt';
+        $read_params = [ 'len_bytes' => 1024, 'until' => "\n---", ];
+
+        Dj_App_Hooks::addFilter('app.core.file_util.read_buffer_size', [$this, 'filterTinyReadBuffer']);
+
+        try {
+            $res_obj = Dj_App_File_Util::readPartially($fixture_file, $read_params);
+        } finally {
+            $is_filter_removed = Dj_App_Hooks::removeFilter('app.core.file_util.read_buffer_size', [$this, 'filterTinyReadBuffer']);
+        }
+
+        $this->assertTrue($is_filter_removed, 'the block size filter came off');
+        $this->assertTrue($res_obj->isSuccess());
+        $this->assertSame("abcdef\n---ghijkl", $res_obj->output);
+    }
+
+    /**
+     * Pins len_bytes as the cap when until never shows up, so a file without the text is not read
+     * whole.
+     */
+    public function testReadPartiallyStopsAtLenBytesWhenUntilIsMissing()
+    {
+        $fixture_file = dirname(__DIR__) . '/data/file_util/read_until_split.txt';
+        $read_params = [ 'len_bytes' => 12, 'until' => 'zzz', ];
+        $res_obj = Dj_App_File_Util::readPartially($fixture_file, $read_params);
+
+        $this->assertTrue($res_obj->isSuccess());
+        $this->assertSame("abcdef\n---gh", $res_obj->output);
+    }
+
+    /**
+     * Pins that a read gives up with the busy code while another handle holds the file's exclusive
+     * lock, instead of waiting with no limit, and reads again once it is let go. The read retries
+     * before it gives up, so this test takes about 2 seconds.
+     */
+    public function testReadPartiallyReportsAFileAWriterHoldsLocked()
+    {
+        $fixture_file = dirname(__DIR__) . '/data/file_util/read_until_split.txt';
+        $writer_handle = fopen($fixture_file, 'rb');
+
+        $this->assertNotEmpty($writer_handle, 'the fixture opens');
+
+        try {
+            $is_writer_locked = flock($writer_handle, LOCK_EX);
+            $res_obj = Dj_App_File_Util::readPartially($fixture_file);
+        } finally {
+            $is_writer_closed = fclose($writer_handle);
+        }
+
+        $this->assertTrue($is_writer_locked, 'the writer holds the exclusive lock');
+        $this->assertTrue($is_writer_closed, 'the writer let go');
+        $this->assertTrue($res_obj->isError());
+        $this->assertSame(Dj_App_File_Util::CODE_LOCK_BUSY, $res_obj->code);
+
+        $after_res_obj = Dj_App_File_Util::readPartially($fixture_file);
+
+        $this->assertTrue($after_res_obj->isSuccess(), 'the read works once the writer lets go');
+    }
+
+    /**
+     * Pins that a byte count passed the old way is refused, so a caller not yet updated fails
+     * loudly instead of getting 2 KB of a file it meant to read whole.
+     */
+    public function testReadPartiallyRefusesOptionsThatAreNotAnArray()
+    {
+        $res_obj = Dj_App_File_Util::readPartially(__FILE__, 1024);
+
+        $this->assertTrue($res_obj->isError());
+        $this->assertSame('app.core.file_util.read_partially.bad_params', $res_obj->code);
+        $this->assertEmpty($res_obj->output);
     }
 
     public function testReadFullFile()

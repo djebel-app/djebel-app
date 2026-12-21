@@ -28,20 +28,38 @@ class Dj_App_File_Util {
     const SKIP_DOT_FILES_DEFAULT = 1;
 
     /**
-     * Reads a file partially e.g. the first NN bytes.
-     * Dj_App_File_Util::readFilePartially();
+     * Reads part of a file, its first 2 KB unless told otherwise, and never more than was asked.
+     * Dj_App_File_Util::readPartially($file);
+     * Dj_App_File_Util::readPartially($file, [ 'len_bytes' => 4096, 'seek_bytes' => 100, ]);
+     * Dj_App_File_Util::readPartially($file, [ 'len_bytes' => 65536, 'until' => "\n\n", ]);
+     *
+     * `until` stops the read at the end of the block that holds that text, so a part of any
+     * length costs one block when it is short, and len_bytes caps a file that never has it. The
+     * output can run past the text, to the end of that block.
      *
      * @param string $file
-     * @param int $len_bytes how much bytes to read
-     * @param int $seek_bytes should we start from the start?
-     * @return Dj_App_Result
+     * @param array $params len_bytes (2048 unless passed), seek_bytes (0 unless passed), until
+     * @return Dj_App_Result output: what was read
      */
-    static function readPartially($file, $len_bytes = 2048, $seek_bytes = 0) {
+    static function readPartially($file, $params = []) {
         $res_obj = new Dj_App_Result();
         $func_args = func_get_args();
 
         try {
             Dj_App_Util::microtime( __METHOD__, $func_args );
+
+            // A caller still passing a byte count would otherwise get the 2 KB default, and a file
+            // it meant to read whole would come back cut without a word. Refused, it shows at once.
+            if (!is_array($params)) {
+                throw new Dj_App_File_Util_Exception("Read options must be an array", [
+                    'code' => 'app.core.file_util.read_partially.bad_params',
+                    'file' => $file,
+                ]);
+            }
+
+            $len_bytes = empty($params['len_bytes']) ? 2048 : (int) $params['len_bytes'];
+            $seek_bytes = empty($params['seek_bytes']) ? 0 : (int) $params['seek_bytes'];
+            $until = empty($params['until']) ? '' : (string) $params['until'];
 
             if (!file_exists($file)) {
                 throw new Dj_App_File_Util_Exception("File not found", [ 'file' => $file ]);
@@ -53,7 +71,28 @@ class Dj_App_File_Util {
                 throw new Dj_App_File_Util_Exception("Couldn't open file for reading", [ 'file' => $file ]);
             }
 
-            flock($fp, LOCK_SH);
+            // Asked without waiting, and retried, so a writer that hangs while holding its lock costs
+            // a reader a refusal it can report, not a request parked until the server kills it.
+            $lock_flags = LOCK_SH | LOCK_NB;
+            $retry_wait_us = self::LOCK_RETRY_WAIT_MS * 1000;
+            $has_lock = false;
+
+            for ($attempt = 0; $attempt < self::LOCK_RETRY_COUNT; $attempt++) {
+                $has_lock = flock($fp, $lock_flags);
+
+                if (!empty($has_lock)) {
+                    break;
+                }
+
+                usleep($retry_wait_us);
+            }
+
+            if (empty($has_lock)) {
+                throw new Dj_App_File_Util_Exception("The file is in use", [
+                    'code' => self::CODE_LOCK_BUSY,
+                    'file' => $file,
+                ]);
+            }
 
             if ($seek_bytes > 0) {
                 if (fseek($fp, $seek_bytes) === -1) {
@@ -62,15 +101,40 @@ class Dj_App_File_Util {
             }
 
             $buff = '';
+            $buff_len = 0;
+            $until_len = strlen($until);
             $buff_size = 8192;
-            $ctx = ['file' => $file, 'len_bytes' => $len_bytes, 'seek_bytes' => $seek_bytes];
+            $ctx = [ 'file' => $file, 'len_bytes' => $len_bytes, 'seek_bytes' => $seek_bytes, 'until' => $until, ];
             $buff_size = Dj_App_Hooks::applyFilter('app.core.file_util.read_buffer_size', $buff_size, $ctx);
 
-            while (!feof($fp)) {
-                $buff .= fread($fp, $buff_size);
+            while ($buff_len < $len_bytes && !feof($fp)) {
+                // Never more than is still wanted, so a 2 KB read costs a 2 KB read.
+                $bytes_wanted = $len_bytes - $buff_len;
+                $read_size = min($buff_size, $bytes_wanted);
+                $block = fread($fp, $read_size);
 
-                if (strlen($buff) >= $len_bytes) {
-                    $buff = substr($buff, 0, $len_bytes); // be precise
+                if ($block === false) {
+                    throw new Dj_App_File_Util_Exception("Couldn't read the file", [ 'file' => $file, ]);
+                }
+
+                if ($block === '') {
+                    break;
+                }
+
+                $prev_len = $buff_len;
+                $buff .= $block;
+                $buff_len = strlen($buff);
+
+                if ($until_len == 0) {
+                    continue;
+                }
+
+                // The text can start at the end of one block and finish in the next, so the search
+                // goes back that far into what was already read, and no further.
+                $search_from = $prev_len - $until_len + 1;
+                $search_from = max($search_from, 0);
+
+                if (strpos($buff, $until, $search_from) !== false) {
                     break;
                 }
             }
@@ -102,7 +166,9 @@ class Dj_App_File_Util {
      */
     static public function read($file) {
         $max_bytes = 1 * 1024 * 1024 * 1024; // 1GB
-        $res_obj = Dj_App_File_Util::readPartially($file, $max_bytes);
+        $read_params = [ 'len_bytes' => $max_bytes, ];
+
+        $res_obj = Dj_App_File_Util::readPartially($file, $read_params);
 
         return $res_obj;
     }

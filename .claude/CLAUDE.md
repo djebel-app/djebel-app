@@ -395,7 +395,7 @@ if ($condition){
     **Exception**: Standard accepted patterns like `write($file, $data, $params = [])` are allowed:
     - ✅ CORRECT: `Dj_App_File_Util::write($file, $data, $params)` - standard file write pattern (file → buffer → flags/params)
     - ✅ CORRECT: `read($file)` - accepts ONE param only
-    - ✅ CORRECT: `readPartially($file, $len_bytes, $seek_bytes)` - accepts 2 additional params for specific behavior
+    - ✅ CORRECT: `readPartially($file, $params)` - the file, then its options (`len_bytes`, `seek_bytes`, `until`)
     - This applies when the pattern is logical, widely accepted, and the order is intuitive
     - File operations follow natural flow: file → data → options
     - The last parameter should be an optional array for flexibility

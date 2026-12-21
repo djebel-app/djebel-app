@@ -405,7 +405,8 @@ class Dj_App_Cache_Test extends TestCase
         $this->assertSame(Dj_App_Cache::CODE_ENCODE_FAILED, $set_res->code, 'set() reports the value it cannot encode by its code');
         $this->assertNotEmpty($set_res->error_detail, 'set() carries the reason');
 
-        $read_res = Dj_App_File_Util::readPartially($log_file, 4096, $log_size_before);
+        $read_params = [ 'len_bytes' => 4096, 'seek_bytes' => $log_size_before, ];
+        $read_res = Dj_App_File_Util::readPartially($log_file, $read_params);
         $code_entry = 'code=' . Dj_App_Cache::CODE_ENCODE_FAILED;
 
         $this->assertStringContainsString($code_entry, $read_res->output, 'the log line carries the code');
