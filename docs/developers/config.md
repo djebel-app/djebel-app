@@ -162,7 +162,7 @@ The *app.ini* column is the `[app]` line that sets each key when no variable or 
 | `app.core.shortcodes.load` | `true` | `[app] shortcodes.load` | Shortcode system toggle. |
 | `app.core.shortcodes.full_page_replace` | `false` | `[app] shortcodes.full_page_replace` | Replace shortcodes in the whole buffer instead of only from `<body>`. |
 | `app.core.shortcodes.process_all` | `false` | `[app] shortcodes.process_all` | Call the callback for EVERY occurrence. See the warning below. |
-| `app.core.assets.load` | `true` | `[app] assets.load` | Asset queue toggle (`Dj_App_Assets`). Off = plugin `register()` calls have nowhere to go, so no asset tags are emitted. |
+| `app.core.assets.load` | `true` | `[app] assets.load` | Asset queue toggle (`Dj_App_Assets`); off by itself where no page is drawn, as in headless. Off = the class isn't loaded and no asset tags are emitted, so a plugin checks `class_exists('Dj_App_Assets')` before it calls `register()`. |
 | `app.core.assets.use_min` | `Dj_App_Env::isLive()` | `[app] assets.use_min` | Serve `name.min.js` / `name.min.css` when one sits beside the file a plugin named. See below. |
 | `app.core.cache_method` | `php_serialize` | `[app] cache_method` | How `Dj_App_Cache` encodes its files: `php_serialize` or `json`. See below. |
 | `app.core.output.render_generator` | `true` | `[app] output.render_generator` | Emit the generator meta tag. |

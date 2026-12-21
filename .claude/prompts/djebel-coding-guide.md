@@ -1110,8 +1110,9 @@ Tier 3  Hooks          app.plugin.<name>.*     already under app.plugin. -> bare
 
 djebel- is ONLY for official plugins/themes published by the djebel maintainers. Every other
 one uses its OWNER's prefix, never the word plugin/theme:  <owner>-<name> at every tier, e.g. orbisius-dl
-Themes (same 2 tiers):                 djebel-<name>        dir, theme_uri, theme_id, data subdir
+Themes (same 3 tiers):                 djebel-<name>        dir, theme_uri, theme_id, data subdir
                                        djebel-theme-<name>  text_domain, CSS/JS, ids
+                                       app.theme.<name>.*   hooks, e.g. app.theme.clear.sidebar_end
 ```
 
 CSS/id descriptors name the element by role, never abbreviated (`…-email-input`, not `…-e1`).
@@ -1616,7 +1617,9 @@ $content_url = Dj_App_File_Util::normalizePath($content_url);
 
 ### Hook System for Extensibility
 
-Always provide filter/action hooks at key points:
+In a plugin nearly every function has a filter or an action of its own; which kind, how it is named and
+what it must check is in `docs/developers/plugin-guide.md`, "Every function has its hook". The key
+points:
 
 - Before processing: `pre_process_*` filters
 - After processing: `post_process_*` filters

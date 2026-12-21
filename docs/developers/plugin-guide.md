@@ -227,11 +227,74 @@ $params = [
 $dir = Dj_App_Util::getCorePrivateDataDir($params);
 ```
 
+## Every function has its hook (MANDATORY)
+
+Give nearly every function of a plugin, 99% of them, a filter or an action of its own under the
+plugin's namespace, `app.plugin.<name>.*`. Other code then extends or changes what the plugin does as
+needed, with a listener, and nobody has to edit the plugin: an edited copy is lost at the next update.
+`djebel-cache` is the plugin to copy.
+
+| The function | Its hook | Example |
+|---|---|---|
+| returns a value | a filter over the finished value; only the check of what comes back follows it | `getOptions()`: `app.plugin.cache.options` |
+| answers yes or no | a filter over the answer | `isShareable()`: `app.plugin.cache.is_shareable` |
+| does some work | a filter over each thing it decides or sends, before it is used, and an action when the work is done | `handleHttpCache()`: the filters `app.plugin.cache.tag_content` and `app.plugin.cache.headers`, then the action `app.plugin.cache.page_handled` |
+| saves, sends or deletes | also an action before it, where a listener refuses by throwing; the function catches it and tells the visitor | `app.plugin.contact.validate_data`, then `app.plugin.contact.message_processed` |
+| prints HTML | an action at its start, its end or both | `app.plugin.contact.form_start`, `app.plugin.contact.form_end` |
+
+```php
+public function isShareable()
+{
+    $sent_fields = [];
+
+    // ... adds each request field that makes the page one visitor's own, such as HTTP_COOKIE
+
+    $ctx = [ 'personal_fields' => $sent_fields, ];
+
+    $is_shareable = empty($sent_fields);
+    $is_shareable = Dj_App_Hooks::applyFilter('app.plugin.cache.is_shareable', $is_shareable, $ctx);
+
+    // No check needed: a listener that forgets its return gives null, which reads as no, the safe answer
+    return $is_shareable;
+}
+```
+
+- **Think of what another site would want to change:** the headers sent, the text of an email, the
+  file written to, the fields of a record, the query, the HTML. Each of those gets a filter.
+- **The hook says what the function gives or what happened,** so whoever knows the function can guess
+  it: `options`, `is_shareable`, `headers`, `page_handled`.
+- **`$ctx` carries the facts behind the value,** every one a listener needs to decide without working
+  them out again.
+- **Options share one filter,** `app.plugin.<name>.options`, over all of them as one array, so a
+  listener changes several at once or only for one page. An option needs no filter of its own: djebel
+  already runs one for each it reads with `get()`, `isEnabled()` or `isDisabled()` (not with
+  `getSection()`), `app.core.filter.option_<key>`. For `djebel-cache.proxy_ttl` that is
+  `app.core.filter.option_proxy_ttl`. It runs for every option of that name, whatever its section:
+  `$ctx['level1']` is the section (`plugins`) and `$ctx['level2']` says whose it is (`djebel_cache`).
+- **The value is checked after the filter, not before:** a listener can return anything, or forget to
+  return. A wrong value never breaks the page and never opens what was closed: the plugin's own value
+  stays, or the safe answer is taken.
+- **An action fires before the function can end the request,** or its listeners never hear of it.
+- **A rule that protects the visitors or the site stays out of the filter:** the function returns before
+  the filter runs, and its docblock says so. The answer to a submitted form is never cached, for
+  example, and no filter is asked about it. For a function whose whole job is protection, decide first
+  what a listener may change there at all.
+- **A function that cleans or escapes a value does it last,** after its filter. A listener may take more
+  out; what it returns is cleaned like everything else, so it can't let anything through.
+- **A secret never goes through a plugin's hook,** neither as the value nor in `$ctx`: a password, a salt,
+  an API key. A listener that logs what it is given would write it into a file. So a secret stays out of
+  the array of options too and is read where it is used. Djebel's own option filters still see it, so a
+  listener on those never logs a value.
+- **A hook changes nothing by itself:** with no listener the value comes back as it was. So a function
+  that has no hook yet gets one the next time somebody works on it.
+- **The other 1%** is a constructor, `getInstance()` and a function that only registers hooks.
+- **Each hook has a test that fails without it, and a line in the plugin's readme.**
+
 ## Extend via hooks — add-on plugins
 
-A plugin's job is fixed; its **extension points** are open. Fire actions/filters at the
-moments that matter, and let optional concerns live in their own tiny plugins that hook them —
-so the core plugin never grows and never changes when you add a feature.
+A plugin's job is fixed; its **extension points** are open. [Every function has its
+hook](#every-function-has-its-hook-mandatory), so optional concerns live in their own tiny plugins that
+listen to those hooks, and the core plugin never grows and never changes when you add a feature.
 
 **The core plugin fires the event** (it owns the data, so it passes it along):
 
@@ -269,6 +332,37 @@ public function saveToCsv($ctx)
   hook** — the core plugin never changes.
 - A hook name shared by the firing plugin and its listeners is a **contract**: change one
   side, grep the other.
+
+## Put something into the page
+
+A plugin never asks the site owner to edit the theme. It prints into the page from a listener, and
+djebel puts the output where it belongs:
+
+```php
+public function init()
+{
+    // Before </head>, in every theme
+    Dj_App_Hooks::addAction('app.page.html.head', [$this, 'renderMetaTag']);
+
+    // At the end of the sidebar, in every theme that opens that spot
+    Dj_App_Hooks::addAction('app.theme.*.sidebar_end', [$this, 'renderBox']);
+
+    // CSS before </head>; a .js file would go before </body>
+    if (class_exists('Dj_App_Assets')) {
+        Dj_App_Assets::register([ 'plugin' => 'my-plugin', 'file' => '/assets/main.css', ]);
+    }
+}
+```
+
+- `Dj_App_Assets` is there only when djebel draws a page: not in headless, and not with
+  `[app] assets.load = 0`. Without the check the plugin would stop the request there.
+- The places djebel fills by itself, and the filters over the menu, the content and the footer, are in
+  the theme guide: [What djebel puts into the page by
+  itself](theme-guide.md#what-djebel-puts-into-the-page-by-itself).
+- The spots a theme opens are there too: [A theme opens spots for
+  plugins](theme-guide.md#a-theme-opens-spots-for-plugins).
+- A listener on an action prints with `echo`; what it returns is ignored.
+- A box that a page's author places by hand is a shortcode, registered in `init()`.
 
 ## Turn a listener off for a moment — park it, don't remove it
 
@@ -316,6 +410,6 @@ identifiers — `text_domain` and CSS still use the short `djebel-<name>` instea
 `djebel-plugin-<name>`. Migrate those later — do **not** rename them as a side effect of other
 work.
 
-`djebel-contact` is the reference implementation of the current convention, except its option
+`djebel-contact` is the reference implementation of the current naming convention, except its option
 keys, which still read `plugins.djebel-plugin-contact.*` and move to `plugins.djebel-contact.*`
 later.

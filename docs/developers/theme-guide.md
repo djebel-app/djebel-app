@@ -31,6 +31,15 @@ the **fully-described** prefix.
 | `text_domain` | `djebel-theme-<name>` | `djebel-theme-clear` |
 | CSS / JS classes & ids | `djebel-theme-<name>-<descriptor>` | `djebel-theme-clear-site-header` |
 
+### Tier 3: hooks, `app.theme.<name>.*`
+
+Hook names already say `theme`, so the theme's part is the bare snake_case `<name>`, the same as
+`app.plugin.<name>.*` for a plugin.
+
+| What | Form | Example |
+|------|------|---------|
+| hook namespace | `app.theme.<name>.<part>_start` / `_end` | `app.theme.clear.sidebar_end` |
+
 ### Reserved prefix — `dj-app-*`
 
 `dj-app-*` is the **core framework** CSS prefix (e.g. `dj-app-menu-container`,
@@ -109,6 +118,89 @@ More about how tags are read:
 - Tags render in the order their shortcodes were registered, not the order they sit in the
   template, and a tag renders only when the page holds it. A tag inside a param renders with
   the tag it sits in.
+
+## What djebel puts into the page by itself
+
+Djebel adds these to every page a theme draws. The theme needs no code for any of them. Only djebel's
+own error page, shown when the theme has none, goes out without them.
+
+| What | Where it lands | Who changes it |
+|---|---|---|
+| what plugins print on `app.page.html.head` | before `</head>` | any plugin, with `addAction()` |
+| what plugins print on `app.page.html.body.start` | right after the `<body>` tag | the same |
+| what plugins print on `app.page.html.body.end` | before `</body>` | the same |
+| CSS, JS and icons registered with `Dj_App_Assets::register()` or in the site's `[assets]` section | CSS and icons before `</head>`, JS before `</body>` | the `placement` of the asset |
+| classes for the address: `/products/shoe` gives `dj-app-page-products`, `dj-app-page-shoe` and `dj-app-page-products-shoe`, among others | on `<body>`, beside the theme's own | the `app.page.body_class` filter, an array of class names |
+| the `generator` meta tag | before `</head>` | `[app] output.render_generator = 0` leaves it out |
+
+The parts a theme shows through djebel's shortcodes have their filters too, the same in every theme:
+
+| The part | Its filters |
+|---|---|
+| `[djebel_page_nav]` | `app.page.menu.items`, the `<li>` of each top entry with its children inside; `app.page.menu.html`, the whole menu. Neither runs on a site with no `[page_nav]` entries |
+| `[djebel_page_content]` | `app.page.content`, the content of a page file; `app.page.set_content`, the content a plugin hands over |
+| `[djebel_page_footer]` | `app.page.render.footer`, the footer's text; `app.page.render.footer.powered_by`, the "Powered by" link |
+| the whole page | `app.page.full_content`, see [below](#whole-buffer-manipulation-apppagefull_content) |
+
+A plugin can also step in while the theme loads:
+
+| Hook | Kind | What it is for |
+|---|---|---|
+| `app.themes.current_theme` | filter | the theme's id, so one page can use another theme; `$ctx` has `page` and `full_page` |
+| `app.core.theme.setup` | action | the theme's `functions.php` is loaded and nothing is drawn yet |
+| `app.themes.current_theme_page_file_candidates` | filter | the page files tried for an address, in order |
+| `app.core.theme.page_file_not_found` | filter | a file to show for an address that has none, before it becomes a 404 |
+| `app.core.theme.theme_loaded` | action | the theme is done, also when it failed |
+
+- **The theme's markup has `</head>`, `<body>` and `</body>`.** Djebel looks for them, and what belongs
+  at a missing one is left out, with no error.
+- **A theme that wants one of the three `app.page.html.*` hooks somewhere else fires it there itself,**
+  `<?php Dj_App_Hooks::doAction('app.page.html.body.end'); ?>`. Djebel then leaves that one alone, so
+  nothing is printed twice.
+- **What a plugin prints on those three is finished HTML.** Djebel fires them after the shortcodes and
+  magic vars were replaced, so one printed there stays as text. In a theme that fires the hook itself it
+  would be replaced, so a plugin counts on neither, and never prints text a visitor typed there.
+
+## A theme opens spots for plugins
+
+Djebel knows where the head and the body are, not where a theme keeps its sidebar. So the theme opens a
+spot at the start and at the end of each part where a plugin may have something to show, and the plugin
+prints its box there without anyone editing the template. The theme stays design only: what is shown in
+a spot, and when, is the plugin's job. `djebel-clear` is the theme to copy.
+
+```php
+<aside class="djebel-theme-clear-sidebar">
+    <?php Dj_App_Hooks::doAction('app.theme.clear.sidebar_start'); ?>
+    [djebel_clear_sidebar_about]
+    <?php Dj_App_Hooks::doAction('app.theme.clear.sidebar_end'); ?>
+</aside>
+```
+
+| Spots | Where they are |
+|---|---|
+| `header_start`, `header_end` | inside `<header>` |
+| `content_start`, `content_end` | inside `<main>`, around the page's content |
+| `sidebar_start`, `sidebar_end` | inside the sidebar's tag |
+| `footer_start`, `footer_end` | inside `<footer>` |
+
+- **Themes share these names,** so a plugin reaches a spot in every theme that opens it, with a star for
+  the theme's name:
+
+  ```php
+  Dj_App_Hooks::addAction('app.theme.*.sidebar_end', [$obj, 'renderBox']);
+  ```
+
+- **A spot is opened where it is needed.** A part the theme doesn't have, or where nobody would add
+  anything, gets none. A part besides these four gets a pair of its own, `<part>_start` and
+  `<part>_end`.
+- **The spot is inside the part's tag,** so what a plugin prints there takes the look of that part.
+- **Nothing is wrapped around a spot.** With no plugin listening the page stays as it was.
+- **What is printed in a spot is part of the template:** a `[shortcode]` in it is rendered. Text a
+  visitor typed is therefore never printed there (see [Magic vars &
+  shortcodes](#magic-vars--shortcodes)).
+- **A function in `functions.php` that gives a value or draws something** has its hook like one in a
+  plugin: [Every function has its hook](plugin-guide.md#every-function-has-its-hook-mandatory).
+- **A test pins where each spot is.**
 
 ## `functions.php` is OPT-IN — a theme that ships one will fatal without it
 
