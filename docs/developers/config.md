@@ -78,6 +78,19 @@ A value read back at step 1 goes through both filters again, so a listener is ha
 output on every later read and has to give the same value back: one that appends to the value
 would append again on each read.
 
+**A password or a key is read as a secret**, with `secret` in the third argument:
+
+```php
+$cfg_attribs = [ 'secret' => 1, ];
+$api_key = Dj_App_Config::cfg('app.core.lib.example.api_key', '', $cfg_attribs);
+```
+
+It resolves through the same steps, and then it is used as written, with no system vars replaced;
+only the filter named after its key sees it, never `app.core.cfg`, which hears every setting; and it
+is never written back to the environment, where any code of the request, or a program it starts,
+could read it. A site supplies a secret through the server's environment, a constant, its `[app]`
+line, or a listener on that one key's filter.
+
 **A `.env` is an ini file, so its comments start with `;` — never `#`.** `#` is not an ini
 comment character: a `#` line containing a paren makes the whole file fail to parse, and an
 unparseable env file loads as nothing at all — every key reads as unset, which is

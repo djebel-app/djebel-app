@@ -347,7 +347,9 @@ class Dj_App_Config {
      * @param string $key
      * @param mixed $fallback_val
      * @param array $attribs override: 1 puts $fallback_val in place of a value found in the env,
-     *              and an empty $fallback_val removes the kept one
+     *              and an empty $fallback_val removes the kept one; secret: 1 reads a password or a
+     *              key: it is used as written, only the filter named after the key sees it, and it is
+     *              never kept in the env
      * @return string
      */
     public static function cfg($key, $fallback_val = '', $attribs = [])
@@ -379,7 +381,10 @@ class Dj_App_Config {
         }
 
         try {
-            $is_kept = true;
+            // A secret stays out of the env, where any code of the request, or a program it starts,
+            // can read it; and out of the generic filter, which hears every setting.
+            $is_shareable = empty($attribs['secret']);
+            $is_kept = $is_shareable;
 
             // The key as given holds what an earlier call kept, so a repeated read stops here.
             $val = getenv($key);
@@ -460,11 +465,17 @@ class Dj_App_Config {
                 }
             }
         } finally {
-            $val = Dj_App_Config::replaceSystemVars($val);
+            // A system var such as {home} could rewrite part of a password
+            if ($is_shareable) {
+                $val = Dj_App_Config::replaceSystemVars($val);
+            }
 
             if (class_exists('Dj_App_Hooks')) { // maybe too early
                 $cfg_ctx = [ 'key' => $key_fmt, ];
-                $val = Dj_App_Hooks::applyFilter( 'app.core.cfg', $val, $cfg_ctx );
+
+                if ($is_shareable) {
+                    $val = Dj_App_Hooks::applyFilter( 'app.core.cfg', $val, $cfg_ctx );
+                }
 
                 // Then a filter named after the key itself, so a caller needs no filter line of its
                 // own: cfg('app.core.load_libs') is filtered as app.core.load_libs.

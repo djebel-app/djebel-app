@@ -22,6 +22,7 @@ class Dj_App_Config_Test extends TestCase
         'DJEBEL_APP_DJ_TEST_CFG_GIVEN',
         'DJEBEL_APP_CORE_DJ_TEST_CFG_INI_ENV',
         'DJEBEL_APP_CORE_DJ_TEST_FMT',
+        'DJEBEL_APP_DJ_TEST_CFG_SECRET_HOME',
     ];
 
     // Spellings of one key: the first two take cfg()'s short way, the rest its regexes
@@ -46,6 +47,8 @@ class Dj_App_Config_Test extends TestCase
         'app.core.dj_test_cfg_ini_env',
         'dj_test_cfg_ini_outside',
         'DJEBEL_APP_DJ_TEST_CFG_INI_GIVEN',
+        'dj_test_cfg_secret',
+        'dj_test_cfg_secret_home',
     ];
 
     private $backup_options_data = [];
@@ -383,6 +386,78 @@ class Dj_App_Config_Test extends TestCase
         $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_ini', 'fallback_val');
 
         $this->assertEquals('fallback_val', $cfg_val);
+    }
+
+    /**
+     * Pins that a secret read from a constant is not kept in the env, where any code of the
+     * request, or a program it starts, could read it.
+     */
+    public function testCfgKeepsASecretOutOfTheEnv()
+    {
+        $is_const_defined = define('DJEBEL_APP_DJ_TEST_CFG_SECRET', 'const_secret');
+        $cfg_attribs = [ 'secret' => 1, ];
+
+        $cfg_val = Dj_App_Config::cfg('dj_test_cfg_secret', '', $cfg_attribs);
+        $kept_val = getenv('dj_test_cfg_secret');
+
+        $this->assertTrue($is_const_defined, 'the constant was defined');
+        $this->assertEquals('const_secret', $cfg_val);
+        $this->assertFalse($kept_val, 'the secret was not written to the env');
+    }
+
+    /**
+     * Pins that a secret reaches the filter named after its key, where a site can supply it, and
+     * not the generic app.core.cfg filter, which hears every setting.
+     */
+    public function testCfgShowsASecretOnlyToItsOwnFilter()
+    {
+        Dj_App_Env::set('DJEBEL_APP_DJ_TEST_CFG_FILTER', 'env_val');
+        Dj_App_Hooks::addFilter('app.core.cfg', ['Dj_App_Config_Test', 'filterCfgAppendGeneric']);
+        Dj_App_Hooks::addFilter('app.dj_test_cfg_filter', ['Dj_App_Config_Test', 'filterCfgToUpper']);
+        $cfg_attribs = [ 'secret' => 1, ];
+
+        try {
+            $cfg_val = Dj_App_Config::cfg('app.dj_test_cfg_filter', '', $cfg_attribs);
+        } finally {
+            $is_generic_removed = Dj_App_Hooks::removeFilter('app.core.cfg', ['Dj_App_Config_Test', 'filterCfgAppendGeneric']);
+            $is_own_removed = Dj_App_Hooks::removeFilter('app.dj_test_cfg_filter', ['Dj_App_Config_Test', 'filterCfgToUpper']);
+        }
+
+        $this->assertTrue($is_generic_removed, 'the generic filter was removed');
+        $this->assertTrue($is_own_removed, "the key's own filter was removed");
+        $this->assertEquals('ENV_VAL', $cfg_val);
+    }
+
+    /**
+     * Pins that a secret is used as written: a password holding {home} keeps it, where any other
+     * setting has it replaced by the home dir.
+     */
+    public function testCfgUsesASecretAsWritten()
+    {
+        Dj_App_Env::set('DJEBEL_APP_DJ_TEST_CFG_SECRET_HOME', 'pass{home}word');
+        $cfg_attribs = [ 'secret' => 1, ];
+
+        $cfg_val = Dj_App_Config::cfg('dj_test_cfg_secret_home', '', $cfg_attribs);
+
+        $this->assertEquals('pass{home}word', $cfg_val);
+    }
+
+    /**
+     * Appends a marker to the value of the one key the filter case reads, so a test sees whether
+     * the generic filter ran.
+     * @param string $cur_val
+     * @param array $ctx
+     * @return string
+     */
+    public static function filterCfgAppendGeneric($cur_val, $ctx = [])
+    {
+        if ($ctx['key'] == 'APP_DJ_TEST_CFG_FILTER') {
+            $filtered_val = $cur_val . '_generic';
+        } else {
+            $filtered_val = $cur_val;
+        }
+
+        return $filtered_val;
     }
 
     /**
