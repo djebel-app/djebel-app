@@ -59,6 +59,25 @@ RedirectMatch 404 "/\.(ht|env|git)"
 `.htaccess` inside `.ht_djebel/` too (`Require all denied`), and verify after
 deploy — `curl -I https://example.com/.ht_djebel/conf/app.ini` must NOT be 200.
 
+### Code and page sources in `dj-content/`
+
+`dj-content/` is served as files, and it holds the PHP files of plugins and themes and the
+Markdown sources of pages. Opened directly, a plugin's `plugin.php` runs on its own, and a page's
+source, a draft included, comes back as text. One rule in the site's `.htaccess`, before the rule
+that sends requests to `index.php`, answers 404 for them:
+
+```apache
+# Code and page sources in dj-content/ are never opened directly. The (?:/|$) also stops
+# plugin.php/style.css, which runs plugin.php.
+RewriteRule (?:^|/)dj-content/.+\.(?:php\d*|phtml|phar|md|ini)(?:/|$) - [NC,R=404,L]
+```
+
+The same line works in a vhost and in a `<Directory>` block. CSS, JavaScript, images and uploads
+still load. nginx: `location ~* /dj-content/.+\.(php\d*|phtml|phar|md|ini)(/|$) { return 404; }`,
+placed before the location that passes `.php` to PHP, since nginx takes the first regex location
+that matches. Verify after deploy: `curl -I https://example.com/dj-content/plugins/<plugin>/plugin.php`
+must answer 404, while the theme's CSS still answers 200.
+
 ## The loader contract
 
 The site's `public/index.php` (the loader) does two jobs, in this order:
