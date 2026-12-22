@@ -337,8 +337,6 @@ class Dj_App_Plugins {
                 // A caller with no page (is_headless) gets no box: the crash is logged and on
                 // the Result, and a box would land in that caller's own output.
                 if ($plugin_crashed && empty($params['is_headless'])) {
-                    $plugin_id_esc = dj_esc_html($plugin_id);
-
                     $is_debug = Dj_App_Env::isDebug();
 
                     if (empty($is_debug)) {
@@ -346,16 +344,15 @@ class Dj_App_Plugins {
                         // reading two different ones learns only how the site is configured.
                         $msg = 'error';
                     } else {
-                        $msg = dj_esc_html($crash_msg);
+                        $msg = $crash_msg;
                     }
 
-                    $error_msg = sprintf('Plugin [%s] crashed: %s', $plugin_id_esc, $msg);
+                    $error_msg = sprintf('Plugin [%s] crashed: %s', $plugin_id, $msg);
 
                     // Shown so the visitor has something to quote when reporting the crash.
                     // Always, because it names THIS request either way.
                     $req_id = Dj_App_Util::reqId();
-                    $req_id_esc = dj_esc_html($req_id);
-                    $error_msg = sprintf('%s (ref: %s)', $error_msg, $req_id_esc);
+                    $error_msg = sprintf('%s (ref: %s)', $error_msg, $req_id);
 
                     if (!empty($is_debug) && empty($is_logged)) {
                         $error_msg .= ' Not written to the app error log.';
@@ -363,6 +360,7 @@ class Dj_App_Plugins {
 
                     // The whole line goes THROUGH msg(), not beside it — the prefix used to be
                     // echoed as bare text next to the box, leaving half the sentence unstyled.
+                    // It goes as plain text: escaped here as well, an & would show as &amp;.
                     echo Dj_App_Util::msg($error_msg);
                 }
                 

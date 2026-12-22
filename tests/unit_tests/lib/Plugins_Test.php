@@ -179,6 +179,32 @@ class Dj_App_Plugins_Test extends TestCase {
     }
 
     /**
+     * Pins that the crash box escapes a crash message exactly once: markup in it shows as text,
+     * and an & is never shown as &amp; by a second pass.
+     */
+    public function testLoadPluginsCrashBoxEscapesTheMessageOnce()
+    {
+        $log_file = Dj_App_File_Util::generateTempFile();
+
+        Dj_App_Env::set('DJEBEL_APP_DEBUG', 1);
+
+        $crash_params = [
+            'crash_msg' => '<b>bold</b> & "quoted"',
+            'log_file' => $log_file,
+        ];
+
+        $crash_res = $this->loadCrashingPlugin($crash_params);
+        $crash_box = $crash_res['crash_box'];
+
+        $this->assertStringContainsString('crashed: &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quoted&quot;', $crash_box, 'the message shows as text');
+        $this->assertStringNotContainsString('&amp;lt;', $crash_box, 'the message was not escaped twice');
+        $this->assertStringNotContainsString('<b>', $crash_box, 'no markup from the message reaches the page');
+
+        $delete_res = Dj_App_File_Util::delete($log_file);
+        $this->assertFalse($delete_res->isError(), 'the log fixture was removed');
+    }
+
+    /**
      * Pins that a crash reaches the Result as well — the box tells the visitor, this tells
      * whatever called the loader, including whether the entry reached the app error log.
      */

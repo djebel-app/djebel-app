@@ -2722,6 +2722,76 @@ META;
     }
 
     /**
+     * Pins that the box shows its text as text, so a caller can hand it an exception's message as
+     * it is: markup and quotes in the text come out escaped, while the box and its icon stay
+     * markup, and a Cyrillic text stays whole.
+     */
+    public function testMsgEscapesItsText()
+    {
+        $msg_box = Dj_App_Util::msg('<script>alert("x")</script> & Грешка');
+
+        $this->assertStringContainsString('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Грешка', $msg_box, 'the text is escaped');
+        $this->assertStringNotContainsString('<script>', $msg_box, 'no markup from the text reaches the page');
+        $this->assertStringContainsString("<div id='dj-app-notice' class='dj-app-error alert alert-danger'", $msg_box, 'the box is markup');
+        $this->assertStringContainsString("<span class='glyphicon glyphicon-remove' aria-hidden='true'></span>", $msg_box, 'the icon is markup');
+        $this->assertTrue(mb_check_encoding($msg_box, 'UTF-8'), 'the box is valid UTF-8');
+    }
+
+    /**
+     * Pins that each line of a list is escaped on its own before the lines are joined, so the
+     * break between two lines stays a real line break on the page.
+     */
+    public function testMsgEscapesEachLineOfAList()
+    {
+        $msg_lines = [
+            '<b>first</b>',
+            'second & third',
+        ];
+
+        $msg_box = Dj_App_Util::msg($msg_lines, Dj_App_Util::MSG_SUCCESS);
+
+        $this->assertStringContainsString("&lt;b&gt;first&lt;/b&gt;\n<br/>second &amp; third", $msg_box, 'each line is escaped, the break between them is not');
+        $this->assertStringContainsString('dj-app-success', $msg_box, 'the status picks the box');
+    }
+
+    /**
+     * Pins that a zero is shown and that no text at all, null included, gives an empty box:
+     * the text goes through the escaper, which turns a value it cannot show into nothing.
+     */
+    public function testMsgShowsZeroAndAcceptsNoText()
+    {
+        $zero_box = Dj_App_Util::msg(0);
+        $null_box = Dj_App_Util::msg(null);
+
+        $this->assertStringContainsString("aria-hidden='true'></span> 0 </div>", $zero_box, 'a zero is shown');
+        $this->assertStringContainsString("aria-hidden='true'></span>  </div>", $null_box, 'null gives an empty box');
+    }
+
+    /**
+     * Pins that markup a caller built and escaped itself reaches the box as it is when it says
+     * is_html, a list included, so its own escaping is not done a second time.
+     */
+    public function testMsgShowsMarkupItIsToldIsHtml()
+    {
+        $msg_params = [
+            'is_html' => 1,
+        ];
+
+        $text_box = Dj_App_Util::msg('<span>a &amp; b</span>', Dj_App_Util::MSG_NOTICE, 0, $msg_params);
+
+        $this->assertStringContainsString("aria-hidden='true'></span> <span>a &amp; b</span> </div>", $text_box, 'the markup is shown as it is, escaped once');
+
+        $msg_lines = [
+            '<b>first</b>',
+            '<i>second</i>',
+        ];
+
+        $list_box = Dj_App_Util::msg($msg_lines, Dj_App_Util::MSG_NOTICE, 0, $msg_params);
+
+        $this->assertStringContainsString("<b>first</b>\n<br/><i>second</i>", $list_box, 'each line of a list is shown as it is');
+    }
+
+    /**
      * Stands in for the auto-prepended asset optimizer: rewrites a versioned asset URL into the
      * longer rewritten form, which is what moves the byte count.
      *

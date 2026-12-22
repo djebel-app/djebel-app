@@ -1277,12 +1277,28 @@ class Dj_App_Util {
      * Dj_App_Util::msg('', Dj_App_Util::MSG_SUCCESS);
      * Dj_App_Util::msg('', Dj_App_Util::MSG_NOTICE);
      * a simple status message, no formatting except color
+     *
+     * The text is escaped here, so a caller passes it as it is: an exception's message or a
+     * visitor's input shows as text, never as markup. A list shows one line per item. A caller
+     * that built its own markup, and escaped what went into it, says so with is_html.
+     *
+     * @param string|array $msg plain text, or a list of lines
+     * @param int|bool $status one of the MSG_* constants
+     * @param int|array $use_inline_css 1 for inline colors, or an array of data attributes
+     * @param array $params is_html: the text is markup the caller made safe, shown as it is
+     * @return string the box's HTML
      */
-    public static function msg($msg, $status = self::MSG_ERROR, $use_inline_css = 0) {
+    public static function msg($msg, $status = self::MSG_ERROR, $use_inline_css = 0, $params = []) {
         $id = 'dj-app';
         $cls = $extra = $inline_css = $extra_attribs = '';
+        $msg_lines = is_array($msg) ? $msg : [ $msg, ];
 
-        $msg = is_scalar($msg) ? $msg : join("\n<br/>", $msg);
+        // Each line is escaped before the join, so the break between two lines stays markup.
+        if (empty($params['is_html'])) {
+            $msg_lines = Dj_App_HTML::escHtml($msg_lines);
+        }
+
+        $msg_text_html = join("\n<br/>", $msg_lines);
         $icon = 'exclamation-sign';
 
         if ( $status === 2 || $status == self::MSG_NOTICE) { // notice
@@ -1304,7 +1320,7 @@ class Dj_App_Util {
         }
 
         if (is_array($use_inline_css)) {
-            $extra_attribs = self::convertArrayToDataAttr($use_inline_css);
+            $extra_attribs = Dj_App_Util::convertArrayToDataAttr($use_inline_css);
         } elseif (!empty($use_inline_css)) {
             $inline_css = empty($status) ? 'background-color:red;' : 'background-color:green;';
             $inline_css .= 'text-align:center;margin-left: auto; margin-right:auto; padding-bottom:10px;color:white;';
@@ -1317,7 +1333,7 @@ class Dj_App_Util {
         ];
 
         $msg_icon = Dj_App_Util::replaceTags($icon_tpl, $icon_map);
-        $msg = $msg_icon . ' ' . $msg;
+        $msg_html = $msg_icon . ' ' . $msg_text_html;
 
         $msg_tpl = "\n<div id='{id}-notice' class='{cls}' style='{inline_css}' {extra_attribs}>{msg} {extra}</div>\n";
 
@@ -1326,7 +1342,7 @@ class Dj_App_Util {
             'cls' => $cls,
             'inline_css' => $inline_css,
             'extra_attribs' => $extra_attribs,
-            'msg' => $msg,
+            'msg' => $msg_html,
             'extra' => $extra,
         ];
 
