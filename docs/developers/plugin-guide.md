@@ -109,16 +109,8 @@ plugin code is ever committed into the site's own repo.
   because one site needed it is still distributable if it's generic — give it its own repo.
   A repo of its own does not make a plugin official: it keeps its owner's prefix unless the
   djebel maintainers publish it.
-- **A new plugin or lib starts in the site that needs it,** never in a checkout of its own: its
-  repo is cloned over `https://` into the folder the submodule will hold
-  (`.ht_djebel/app/lib/<lib>` for a lib), its first commit pushed from there, and the folder then
-  registered with `git submodule add <address> <folder>`, which writes that address into
-  `.gitmodules`. A **public** repo takes its **https** address
-  (`https://github.com/<org>/<repo>.git`), so any server clones it with no key: ssh to GitHub
-  always needs a key the server holds, even for a public repo. Only a **private** repo takes the
-  **ssh** address (`git@github.com:<org>/<repo>.git`), which a server pulls with its deploy key. An
-  anonymous request to `https://github.com/<org>/<repo>` tells them apart (200 public, 404
-  private); the form of the entries already in `.gitmodules` does not.
+- **A new plugin, theme or lib starts in the site that needs it,** never in a checkout of its own:
+  [Start a new plugin, theme or lib](#start-a-new-plugin-theme-or-lib) has the steps.
 - **Fix once, pull everywhere:** edit + commit + push from inside any site's submodule
   checkout (the commit lands in the **plugin** repo); every other site then runs
   `git submodule update --remote <plugin>` and bumps its pinned pointer.
@@ -128,6 +120,48 @@ plugin code is ever committed into the site's own repo.
   once its pointer is bumped — that's the feature: each site pins a known-good version.
 - A **private** plugin (`<owner>-<name>`) is the exception — nothing to distribute, so it
   can stay in its site's repo.
+
+### Start a new plugin, theme or lib
+
+An official one gets its repo in the GitHub organization of its kind, and its folder in the site
+that needs it first:
+
+| Kind | Organization | Folder in the site |
+|------|--------------|--------------------|
+| plugin | https://github.com/djebel-app-plugins/ | `.ht_djebel/app/plugins/<name>`, or `dj-content/plugins/<name>` |
+| theme | https://github.com/djebel-app-themes/ | `dj-content/themes/<name>` |
+| lib | https://github.com/djebel-app-libs/ | `.ht_djebel/app/lib/<lib_id>` |
+
+Anyone else's goes under its owner's account, with its owner's prefix
+([Official plugins and everyone else's](#official-plugins-and-everyone-elses)).
+
+1. Create the repo on GitHub, empty: no readme, licence or `.gitignore`, so the first push has
+   nothing to merge.
+2. Make the site's folder its checkout. This works whether the folder is empty or already holds
+   the first files:
+
+   ```bash
+   cd <site root>/.ht_djebel/app/plugins/djebel-<name>
+   git init -b main
+   git remote add origin https://github.com/djebel-app-plugins/djebel-<name>.git
+   ```
+
+3. Commit, then push the branch once with `-u`, which pairs it with its branch on GitHub, so the
+   pushes after it need nothing more: `git push -u origin main`.
+4. From the site root, register the folder as a submodule. It takes the checkout that is already
+   there, with nothing to clone. Then commit `.gitmodules` and the folder in the site's repo:
+
+   ```bash
+   cd <site root>
+   git submodule add https://github.com/djebel-app-plugins/djebel-<name>.git .ht_djebel/app/plugins/djebel-<name>
+   ```
+
+A **public** repo takes its **https** address (`https://github.com/<org>/<repo>.git`), so any
+server clones it with no key: ssh to GitHub always needs a key the server holds, even for a public
+repo. Only a **private** repo takes the **ssh** address (`git@github.com:<org>/<repo>.git`), which
+a server pulls with its deploy key. An anonymous request to `https://github.com/<org>/<repo>`
+tells them apart (200 public, 404 private); the form of the entries already in `.gitmodules` does
+not.
 
 ## Plugin Header
 

@@ -34,7 +34,10 @@ min_php_ver: 7.4
 ```
 
 A distributable lib has its own repo and reaches each site as a git submodule, the way a plugin
-does (`plugin-guide.md`, Distribution).
+does (`plugin-guide.md`, Distribution). A new official lib gets its repo in
+https://github.com/djebel-app-libs/ and its folder under `.ht_djebel/app/lib/` in the site that
+needs it first, following
+[Start a new plugin, theme or lib](plugin-guide.md#start-a-new-plugin-theme-or-lib).
 
 ## Loading it
 

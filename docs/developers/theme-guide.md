@@ -61,6 +61,10 @@ same way a non-official plugin does: dir, `text_domain` and CSS prefix `<owner>-
 with no `theme` in the name. (See the official plugins section in
 [plugin-guide.md](plugin-guide.md).)
 
+A new theme gets its repo in https://github.com/djebel-app-themes/ and its folder under
+`dj-content/themes/` in the site that needs it first, following
+[Start a new plugin, theme or lib](plugin-guide.md#start-a-new-plugin-theme-or-lib).
+
 ## Theme Header
 
 The main file is `index.php` and opens with a header comment block. `theme_uri` is the
