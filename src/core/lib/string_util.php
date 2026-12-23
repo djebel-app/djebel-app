@@ -404,12 +404,17 @@ class Dj_App_String_Util
     // Every character splitOnSeparators treats as a list separator.
     const SPLIT_SEPARATOR_CHARS = "\t\n\r |;,";
 
+    // The chars a clean id and a clean slug hold, as strspn() masks. strspn() checks each char
+    // against the mask in order, so the chars ids use most come first and uppercase last.
+    const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz-_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const SLUG_CHARS = 'abcdefghijklmnopqrstuvwxyz-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
     const ALLOW_DOT = 2;
     const KEEP_CASE = 2**2;
     const KEEP_DASH = 2**3;
     const LOWERCASE = 2**4;
     const UPPERCASE = 2**5;
-    const FORMAT_ALLOW_DOT = 2**6;
+    const FORMAT_ALLOW_DOT = Dj_App_String_Util::ALLOW_DOT;
     const FORMAT_CONVERT_TO_DASHES = 2**7;
     const KEEP_LEADING_DASH = 2**8;
     const KEEP_TRAILING_DASH = 2**9;
@@ -418,7 +423,11 @@ class Dj_App_String_Util
     /**
      * Formats a string to not have any special chars: the id holds letters, digits, - and _ (only
      * - with FORMAT_CONVERT_TO_DASHES, and . too with ALLOW_DOT); every other character, a bracket
-     * included, becomes the separator.
+     * included, becomes the separator. Whatever the flags, a doubled separator is collapsed and one
+     * at either end is trimmed, unless KEEP_LEADING_DASH or KEEP_TRAILING_DASH keeps that end.
+     * KEEP_DASH and LOWERCASE name what it does with no flags (the dash stays, the case is
+     * lowered): a caller may pass them to say so, and they change nothing. FORMAT_ALLOW_DOT is
+     * another name for ALLOW_DOT.
      * Dj_App_String_Util::formatStringId();
      * @param string $tag
      * @param int $flags
@@ -438,60 +447,98 @@ class Dj_App_String_Util
             return ''; // early return for empty values
         }
 
+        if (!is_string($tag)) {
+            if (is_scalar($tag)) { // a number or a bool is formatted as its text
+                $tag = (string) $tag;
+            } else {
+                $tag = serialize($tag);
+            }
+        }
+
         // shorten so we operate on shorter string
         $max_len = ($flags & Dj_App_String_Util::SHORTEN_TO_MAX_SUBDOMAIN_LENGTH) ? 63 : 255;
+        $tag_len = strlen($tag);
 
-        if (is_numeric($tag)) { // ctype_alnum(): Argument of type int will be interpreted as string in the future
-            $tag = (string) $tag; // php complains about ctype_alnum when it receives numbers that will be treated as strings
-        } elseif (!is_scalar($tag)) {
-            $tag = serialize($tag);
+        if ($tag_len > $max_len) {
+            $tag = substr($tag, 0, $max_len);
+            $tag_len = $max_len;
         }
 
-        $tag = substr($tag, 0, $max_len);
-
-        // Fast path: if already alphanumeric extended (a-z0-9_-) and no flags, just lowercase
-        // with no flag lowercase is the default option. We're doing this as one of the tests failed.
-        if (empty($flags) && Dj_App_String_Util::isAlphaNumericExt($tag)) {
-            $tag = strtolower($tag);
-            return $tag;
-        }
-
-        $extra_allowed_chars = [];
-        $extra_allowed_chars[] = '-'; // dash
-
+        // An id that is already clean skips the cleaning, since every step of it would hand the id
+        // back unchanged. ALLOW_DOT is passed for dotted ids, which the masks (no '.') can never
+        // clear, so it goes straight to the cleaning and its dot fix-ups.
         if ($flags & Dj_App_String_Util::ALLOW_DOT) {
-            $extra_allowed_chars[] = '.';
-        }
-
-        if ($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) {
-            $replace_char = '-';
+            $needs_replacing = true;
+        } elseif ($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) {
+            $id_chars_len = strspn($tag, Dj_App_String_Util::SLUG_CHARS);
+            $needs_replacing = $id_chars_len != $tag_len;
         } else {
-            $replace_char = '_';
-            $extra_allowed_chars[] = '_'; // underscore
+            $id_chars_len = strspn($tag, Dj_App_String_Util::ID_CHARS);
+            $needs_replacing = $id_chars_len != $tag_len;
         }
 
-        // Let's prefix the chars just in case so they are not that special like '.'
-        $extra_allowed_chars_str = implode('', $extra_allowed_chars);
-        $extra_allowed_chars_q_str = preg_quote($extra_allowed_chars_str, '/');
+        $needs_cleaning = $needs_replacing;
 
-        // so all chars that are not allowed get replaced by - or _ (default).
-        $tag = preg_replace('/[^a-z\d' . $extra_allowed_chars_q_str . ']/si', $replace_char, $tag);
-
-        // Collapse consecutive duplicate characters
-        $tag = Dj_App_String_Util::singlefy($tag, $extra_allowed_chars);
-
-        // fix the replacement char around the dot
-        if ($flags & Dj_App_String_Util::ALLOW_DOT) {
-            $tag = str_replace('.' . $replace_char, '.', $tag); // ._ -> .
-            $tag = str_replace($replace_char . '.', '.', $tag); // _. -> .
+        // The id's chars alone are not enough: the cleaning also trims a separator at either end
+        // and collapses a doubled one. Each check runs only while the ones before it found nothing,
+        // the two byte reads before the scans.
+        if (empty($needs_cleaning)) {
+            $first_char = $tag[0];
+            $last_char = $tag[$tag_len - 1];
+            $needs_cleaning = $first_char == '-' || $first_char == '_' || $last_char == '-' || $last_char == '_';
         }
 
-        if (($flags & Dj_App_String_Util::KEEP_LEADING_DASH) == 0) { // subdomain prefix?
-            $tag = ltrim( $tag, '-_.' );
+        if (empty($needs_cleaning)) {
+            $needs_cleaning = strpos($tag, '--') !== false;
         }
 
-        if (($flags & Dj_App_String_Util::KEEP_TRAILING_DASH) == 0) { // subdomain prefix?
-            $tag = rtrim( $tag, '-_.' );
+        // A slug's mask has no '_', so a slug that got this far holds none
+        if (empty($needs_cleaning) && (($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) == 0)) {
+            $needs_cleaning = strpos($tag, '__') !== false;
+        }
+
+        if ($needs_cleaning) {
+            $extra_allowed_chars = [];
+            $extra_allowed_chars[] = '-'; // dash
+
+            if ($flags & Dj_App_String_Util::ALLOW_DOT) {
+                $extra_allowed_chars[] = '.';
+            }
+
+            if ($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) {
+                $replace_char = '-';
+            } else {
+                $replace_char = '_';
+                $extra_allowed_chars[] = '_'; // underscore
+            }
+
+            // An id with only the mask's chars has nothing for the regex to replace: it is here
+            // for its separators alone.
+            if ($needs_replacing) {
+                // Let's prefix the chars just in case so they are not that special like '.'
+                $extra_allowed_chars_str = implode('', $extra_allowed_chars);
+                $extra_allowed_chars_q_str = preg_quote($extra_allowed_chars_str, '/');
+
+                // so all chars that are not allowed get replaced by - or _ (default).
+                $tag = preg_replace('/[^a-z\d' . $extra_allowed_chars_q_str . ']/si', $replace_char, $tag);
+            }
+
+            // Collapse consecutive duplicate characters
+            $tag = Dj_App_String_Util::singlefy($tag, $extra_allowed_chars);
+
+            // fix the replacement char around the dot
+            if ($flags & Dj_App_String_Util::ALLOW_DOT) {
+                $tag = str_replace('.' . $replace_char, '.', $tag); // ._ -> .
+                $tag = str_replace($replace_char . '.', '.', $tag); // _. -> .
+            }
+
+            if (($flags & Dj_App_String_Util::KEEP_LEADING_DASH) == 0) { // subdomain prefix?
+                $tag = ltrim( $tag, '-_.' );
+            }
+
+            if (($flags & Dj_App_String_Util::KEEP_TRAILING_DASH) == 0) { // subdomain prefix?
+                $tag = rtrim( $tag, '-_.' );
+            }
         }
 
         if ($flags & Dj_App_String_Util::KEEP_CASE) {

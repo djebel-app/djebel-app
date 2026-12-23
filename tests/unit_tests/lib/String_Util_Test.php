@@ -595,6 +595,121 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertMatchesRegularExpression('/^[a-z\d_]+$/', $mixed_id, 'letters, digits and _ only');
     }
 
+    /**
+     * Pins one answer per id, with or without flags: a separator at either end is trimmed and a
+     * doubled one collapsed. Without it, `-abc-` and `-abc- ` became two different keys, while the
+     * same id passed with any flag came back as `abc`.
+     */
+    public function testFormatStringIdTrimsAndCollapsesSeparatorsWithOrWithoutFlags()
+    {
+        $edge_ids = [
+            '-abc-' => 'abc',
+            '_abc_' => 'abc',
+            '_x' => 'x',
+            'x_' => 'x',
+            'foo--bar' => 'foo-bar',
+            'a__b' => 'a_b',
+        ];
+
+        foreach ($edge_ids as $input => $expected) {
+            $plain_id = Dj_App_String_Util::formatStringId($input);
+
+            $this->assertEquals($expected, $plain_id, "no flags: $input");
+
+            $spaced_input = $input . ' ';
+            $spaced_id = Dj_App_String_Util::formatStringId($spaced_input);
+
+            $this->assertEquals($plain_id, $spaced_id, "a trailing space changes nothing: $input");
+
+            $upper_id = Dj_App_String_Util::formatStringId($input, Dj_App_String_Util::UPPERCASE);
+            $upper_expected = strtoupper($expected);
+
+            $this->assertEquals($upper_expected, $upper_id, "UPPERCASE: $input");
+        }
+
+        $clean_ids = [ 'djebel-seo', 'a-_b', 'v2', ];
+
+        foreach ($clean_ids as $clean_id) {
+            $formatted_id = Dj_App_String_Util::formatStringId($clean_id);
+
+            $this->assertEquals($clean_id, $formatted_id, "already clean: $clean_id");
+        }
+
+        $kept_ends_flags = Dj_App_String_Util::KEEP_LEADING_DASH | Dj_App_String_Util::KEEP_TRAILING_DASH;
+        $kept_ends_id = Dj_App_String_Util::formatStringId('-abc-', $kept_ends_flags);
+
+        $this->assertEquals('-abc-', $kept_ends_id);
+
+        $kept_case_id = Dj_App_String_Util::formatStringId('Djebel-Seo', Dj_App_String_Util::KEEP_CASE);
+
+        $this->assertEquals('Djebel-Seo', $kept_case_id);
+
+        $edge_slug = Dj_App_String_Util::formatSlug('-page--one-');
+
+        $this->assertEquals('page-one', $edge_slug);
+
+        $clean_slug = Dj_App_String_Util::formatSlug('dj-app-page-faq');
+
+        $this->assertEquals('dj-app-page-faq', $clean_slug);
+
+        // Cut to 63 chars, the id ends on its dash, which is trimmed
+        $long_input = str_repeat('a', 62) . '-b';
+        $short_id = Dj_App_String_Util::formatStringId($long_input, Dj_App_String_Util::SHORTEN_TO_MAX_SUBDOMAIN_LENGTH);
+        $short_expected = str_repeat('a', 62);
+
+        $this->assertEquals($short_expected, $short_id);
+
+        $dotted_id = Dj_App_String_Util::formatStringId('a._b', Dj_App_String_Util::ALLOW_DOT);
+
+        $this->assertEquals('a.b', $dotted_id);
+    }
+
+    /**
+     * Pins what the docblock promises for three flags: KEEP_DASH and LOWERCASE name the default and
+     * change nothing, so a caller passing them gets the same id, and FORMAT_ALLOW_DOT keeps a dot
+     * as ALLOW_DOT does. Also pins that a number or a bool is formatted as its text.
+     */
+    public function testFormatStringIdKeepDashLowercaseAndFormatAllowDot()
+    {
+        $inputs = [ 'Djebel-Seo', 'My Asset ID', '-abc-', 'foo--bar', 'v1.2', ];
+
+        foreach ($inputs as $input) {
+            $plain_id = Dj_App_String_Util::formatStringId($input);
+            $keep_dash_id = Dj_App_String_Util::formatStringId($input, Dj_App_String_Util::KEEP_DASH);
+
+            $this->assertEquals($plain_id, $keep_dash_id, "KEEP_DASH changes nothing: $input");
+
+            $lowercase_id = Dj_App_String_Util::formatStringId($input, Dj_App_String_Util::LOWERCASE);
+
+            $this->assertEquals($plain_id, $lowercase_id, "LOWERCASE changes nothing: $input");
+
+            $allow_dot_id = Dj_App_String_Util::formatStringId($input, Dj_App_String_Util::ALLOW_DOT);
+            $format_allow_dot_id = Dj_App_String_Util::formatStringId($input, Dj_App_String_Util::FORMAT_ALLOW_DOT);
+
+            $this->assertEquals($allow_dot_id, $format_allow_dot_id, "FORMAT_ALLOW_DOT is ALLOW_DOT: $input");
+        }
+
+        $version_id = Dj_App_String_Util::formatStringId('v1.2', Dj_App_String_Util::FORMAT_ALLOW_DOT);
+
+        $this->assertEquals('v1.2', $version_id);
+
+        $int_id = Dj_App_String_Util::formatStringId(42);
+
+        $this->assertSame('42', $int_id);
+
+        $float_id = Dj_App_String_Util::formatStringId(4.5);
+
+        $this->assertSame('4_5', $float_id);
+
+        $float_dot_id = Dj_App_String_Util::formatStringId(4.5, Dj_App_String_Util::ALLOW_DOT);
+
+        $this->assertSame('4.5', $float_dot_id);
+
+        $bool_id = Dj_App_String_Util::formatStringId(true);
+
+        $this->assertSame('1', $bool_id);
+    }
+
     public function testJsonEncodeArray()
     {
         $data = ['name' => 'test', 'value' => 123];
