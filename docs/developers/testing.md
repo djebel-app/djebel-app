@@ -27,6 +27,18 @@ gone missing. A per-addon bootstrap drifts and then rots.
 Test files load nothing themselves. The framework and the addon are already loaded when
 they run.
 
+## Keep `tests/` off the web
+
+A plugin or theme under `dj-content/` sits in the web root, its tests and test data included.
+Two files go into every addon's `tests/` dir, copied from this repo's own `tests/`:
+
+- `.htaccess` refuses every request to the dir and what is under it, so a `.txt` or `.html`
+  fixture is never served
+- an empty `index.html` keeps the dir from being listed on a server that does not read `.htaccess`
+
+nginx reads no `.htaccess`: put `location ~* /dj-content/(plugins|themes)/[^/]+/tests(/|$) { return 404; }`
+in the server block, before the location that passes `.php` to PHP.
+
 ## Never invent a per-addon "am I testing" env var
 
 ```php

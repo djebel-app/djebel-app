@@ -1,6 +1,5 @@
-# Deny all access — internal architecture notes, not public documentation.
-# Markdown is served as plain text, so without this the whole design doc
-# (meta keys, filter names, storage layout) is readable by anyone.
+# Deny all access: tests and their data are for developers, never for visitors.
+# Without this a .txt, .html or .json file in the test data is served as it is.
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>
