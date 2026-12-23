@@ -563,6 +563,38 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertEquals('HelloWorld', $result);
     }
 
+    /**
+     * Pins that an id or a slug holds only letters, digits and its separators: a bracket is
+     * replaced like any other character, so a form field's name[] or a title with [ in it
+     * can't put one into an HTML id, a cache key or a URL.
+     */
+    public function testFormatStringIdReplacesBrackets()
+    {
+        $bracket_id = Dj_App_String_Util::formatStringId('A[b]c');
+
+        $this->assertEquals('a_b_c', $bracket_id);
+
+        $kept_case_id = Dj_App_String_Util::formatStringId('A[b]c', Dj_App_String_Util::KEEP_CASE);
+
+        $this->assertEquals('A_b_c', $kept_case_id);
+
+        $field_id = Dj_App_String_Util::formatStringId('tags[]');
+
+        $this->assertEquals('tags', $field_id);
+
+        $dotted_id = Dj_App_String_Util::formatStringId('v1.2[x]', Dj_App_String_Util::ALLOW_DOT);
+
+        $this->assertEquals('v1.2_x', $dotted_id);
+
+        $bracket_slug = Dj_App_String_Util::formatSlug('A[b]c');
+
+        $this->assertEquals('a-b-c', $bracket_slug);
+
+        $mixed_id = Dj_App_String_Util::formatStringId('a[b]c{d}e(f)g/h\\i^j');
+
+        $this->assertMatchesRegularExpression('/^[a-z\d_]+$/', $mixed_id, 'letters, digits and _ only');
+    }
+
     public function testJsonEncodeArray()
     {
         $data = ['name' => 'test', 'value' => 123];

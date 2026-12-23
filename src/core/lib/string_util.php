@@ -416,9 +416,12 @@ class Dj_App_String_Util
     const SHORTEN_TO_MAX_SUBDOMAIN_LENGTH = 2**10;
 
     /**
-     * Formats a string and to not have any special chars.
+     * Formats a string to not have any special chars: the id holds letters, digits, - and _ (only
+     * - with FORMAT_CONVERT_TO_DASHES, and . too with ALLOW_DOT); every other character, a bracket
+     * included, becomes the separator.
      * Dj_App_String_Util::formatStringId();
-     * @param string $str
+     * @param string $tag
+     * @param int $flags
      * @return string
      * Ideas gotten from: http://www.jonasjohn.de/snippets/php/trim-array.htm
      */
@@ -468,11 +471,11 @@ class Dj_App_String_Util
         }
 
         // Let's prefix the chars just in case so they are not that special like '.'
-        $extra_allowed_chars_q = array_map('preg_quote', $extra_allowed_chars);
-        $extra_allowed_chars_q_str = join('', $extra_allowed_chars_q);
+        $extra_allowed_chars_str = implode('', $extra_allowed_chars);
+        $extra_allowed_chars_q_str = preg_quote($extra_allowed_chars_str, '/');
 
         // so all chars that are not allowed get replaced by - or _ (default).
-        $tag = preg_replace('/[^[a-z\d' . $extra_allowed_chars_q_str . ']/si', $replace_char, $tag);
+        $tag = preg_replace('/[^a-z\d' . $extra_allowed_chars_q_str . ']/si', $replace_char, $tag);
 
         // Collapse consecutive duplicate characters
         $tag = Dj_App_String_Util::singlefy($tag, $extra_allowed_chars);
