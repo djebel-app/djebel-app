@@ -1109,9 +1109,6 @@ BUFF_EOF;
     }
 
     /**
-     * Test extractMetaInfo method - parsing array notation
-     */
-    /**
      * Pins that the parsed header comes back under its own key. The data bag also carries this
      * method's own timing, so a caller taking the whole bag gets an internal mixed into the meta.
      */
@@ -1130,6 +1127,9 @@ BUFF_EOF;
         $this->assertArrayHasKey('exec_time', $whole_bag, 'the bag still carries it, which is why the key exists');
     }
 
+    /**
+     * Test extractMetaInfo method - parsing array notation
+     */
     public function testExtractMetaInfoArrayNotation() {
         // Test basic array notation with brackets
         $meta_text = "tags: [php, web, development]\ncategory: general";
@@ -1253,6 +1253,34 @@ META;
         $this->assertEquals(['plugin', 'utility', 'helper'], $meta['tags']);
         $this->assertIsArray($meta['keywords']);
         $this->assertEquals(['php', 'framework'], $meta['keywords']);
+    }
+
+    /**
+     * Pins that only a whole value in brackets is a list. A bracket anywhere else is part of the
+     * text, so a title such as "[200~ when I paste?" stays the title instead of turning into an
+     * array, and a closing bracket at the end of text is kept rather than cut off.
+     */
+    public function testExtractMetaInfoBracketInsideTextStaysText() {
+        $meta_text = <<<META
+title: Why do I see 00~ or [200~ when I paste?
+summary: See note [1]
+heading: [Guide] How to paste
+label: Close the tag]
+unclosed_list: [a, b
+tags: [paste, ssh]
+META;
+        $res_obj = Dj_App_Util::extractMetaInfo($meta_text);
+
+        $this->assertTrue($res_obj->isSuccess(), 'the header parses');
+
+        $meta_info = $res_obj->meta_info;
+
+        $this->assertSame('Why do I see 00~ or [200~ when I paste?', $meta_info['title'], 'a [ inside a title stays text');
+        $this->assertSame('See note [1]', $meta_info['summary'], 'text that ends in ] keeps its bracket');
+        $this->assertSame('[Guide] How to paste', $meta_info['heading'], 'a value that only opens with [ is text');
+        $this->assertSame('Close the tag]', $meta_info['label'], 'a lone ] at the end is not cut off');
+        $this->assertSame('[a, b', $meta_info['unclosed_list'], 'a list with no closing ] is text');
+        $this->assertSame(['paste', 'ssh'], $meta_info['tags'], 'a whole value in brackets is still a list');
     }
 
     public function testSerializeScalar()

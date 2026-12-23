@@ -1156,6 +1156,8 @@ class Dj_App_Util {
     /**
      *
      * Receives a small buffer and parses meta info in the plugin or theme file's header.
+     * A value written whole in brackets, `tags: [php, web]`, comes back as a list; any other
+     * value is its trimmed text, a bracket inside it included.
      * Dj_App_Util::extractMetaInfo()
      * @param string $buff
      * @return Dj_App_Result the parsed header under `meta_info`. It is also still spread across
@@ -1226,12 +1228,15 @@ class Dj_App_Util {
                 $value = substr($line, $pos + 1);
 
                 $key = Dj_App_String_Util::formatKey($key);
+                $value = Dj_App_String_Util::trim($value);
 
-                // Handle array notation: [item1, item2, item3]
-                $val_had_brackets = strpos($value, '[') !== false;
-                $value = Dj_App_String_Util::trim($value, '[]');
+                // Array notation is a whole value in brackets, as in YAML: [item1, item2, item3].
+                // A bracket anywhere else is text: "Why do I see [200~ when I paste?" stays a string.
+                $is_list = !empty($value) && $value[0] == '[' && substr($value, -1) == ']';
 
-                if ($val_had_brackets) {
+                if ($is_list) {
+                    $value = Dj_App_String_Util::trim($value, '[]');
+
                     if (strpos($value, ',') !== false) {
                         $items = explode(',', $value);
                         $items = Dj_App_String_Util::trim($items, '\'"');
