@@ -440,8 +440,9 @@ class Dj_App_String_Util
                 return '';
             }
 
+            // The int 0 and the float 0.0 come back as the text '0' too, like every other id
             if (strcmp($tag, '0') == 0) { // 0 ???
-                return $tag;
+                return '0';
             }
 
             return ''; // early return for empty values
@@ -532,6 +533,9 @@ class Dj_App_String_Util
             if ($flags & Dj_App_String_Util::ALLOW_DOT) {
                 $tag = str_replace('.' . $replace_char, '.', $tag); // ._ -> .
                 $tag = str_replace($replace_char . '.', '.', $tag); // _. -> .
+
+                // Dropping the char between two dots puts them side by side: a._.b -> a..b -> a.b
+                $tag = Dj_App_String_Util::singlefy($tag, '.');
             }
 
             if (($flags & Dj_App_String_Util::KEEP_LEADING_DASH) == 0) { // subdomain prefix?

@@ -710,6 +710,238 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertSame('1', $bool_id);
     }
 
+    /**
+     * Pins what every id coming out holds, for every string of up to five chars from `a . _ -` and a
+     * space (all of them, so every short run of separators is tried) plus real-world shapes, under
+     * every flag combination callers use: only the chars its flags allow, in the case they ask for,
+     * no separator doubled or at an end unless a KEEP_*_DASH flag keeps that end, no dot beside the
+     * replacement char, within the length limit, and unchanged by a second call. The last is what
+     * the clean-id shortcut relies on: whatever the cleaning produces must pass it unchanged.
+     */
+    public function testFormatStringIdOutputIsCleanAndStable()
+    {
+        $flag_sets = [
+            0,
+            Dj_App_String_Util::KEEP_DASH,
+            Dj_App_String_Util::ALLOW_DOT,
+            Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES,
+            Dj_App_String_Util::KEEP_CASE,
+            Dj_App_String_Util::UPPERCASE,
+            Dj_App_String_Util::KEEP_LEADING_DASH,
+            Dj_App_String_Util::KEEP_TRAILING_DASH,
+            Dj_App_String_Util::KEEP_LEADING_DASH | Dj_App_String_Util::KEEP_TRAILING_DASH,
+            Dj_App_String_Util::ALLOW_DOT | Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES,
+            Dj_App_String_Util::ALLOW_DOT | Dj_App_String_Util::KEEP_CASE,
+            Dj_App_String_Util::ALLOW_DOT | Dj_App_String_Util::KEEP_LEADING_DASH | Dj_App_String_Util::KEEP_TRAILING_DASH,
+            Dj_App_String_Util::SHORTEN_TO_MAX_SUBDOMAIN_LENGTH,
+            Dj_App_String_Util::SHORTEN_TO_MAX_SUBDOMAIN_LENGTH | Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES,
+        ];
+
+        $inputs = [
+            'djebel-seo', 'DjebelSeo', 'Djebel-Seo', 'v2', 'My Asset ID', 'products/Shoe',
+            'app.core.page.not_found', 'a._.b', 'a.-.b', 'A[b]c', 'items[]', "tab\tname", "line\nbreak",
+            "nul\0byte", 'ünïcode', str_repeat('ab-', 100), str_repeat('-', 70) . 'x',
+            str_repeat('a', 62) . '-b',
+        ];
+
+        $alphabet = [ 'a', '.', '_', '-', ' ', ];
+        $level_inputs = [ '', ];
+
+        for ($str_len = 1; $str_len <= 5; $str_len++) {
+            $next_inputs = [];
+
+            foreach ($level_inputs as $prefix) {
+                foreach ($alphabet as $char) {
+                    $next_inputs[] = $prefix . $char;
+                }
+            }
+
+            $level_inputs = $next_inputs;
+            $inputs = array_merge($inputs, $next_inputs);
+        }
+
+        $problems = [];
+
+        foreach ($flag_sets as $flags) {
+            $sep_chars = '-';
+
+            if (($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) == 0) {
+                $sep_chars .= '_';
+            }
+
+            if ($flags & Dj_App_String_Util::ALLOW_DOT) {
+                $sep_chars .= '.';
+            }
+
+            if ($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) {
+                $replace_char = '-';
+            } else {
+                $replace_char = '_';
+            }
+
+            if ($flags & Dj_App_String_Util::SHORTEN_TO_MAX_SUBDOMAIN_LENGTH) {
+                $max_len = 63;
+            } else {
+                $max_len = 255;
+            }
+
+            $sep_chars_esc = preg_quote($sep_chars, '/');
+            $charset_regex = '/^[a-z\d' . $sep_chars_esc . ']*$/i';
+            $sep_count = strlen($sep_chars);
+
+            foreach ($inputs as $input) {
+                $id = Dj_App_String_Util::formatStringId($input, $flags);
+                $id_len = strlen($id);
+                $id_problems = [];
+
+                if (!preg_match($charset_regex, $id)) {
+                    $id_problems[] = 'a char its flags do not allow';
+                }
+
+                if ($flags & Dj_App_String_Util::UPPERCASE) {
+                    $cased_id = strtoupper($id);
+                } else {
+                    $cased_id = strtolower($id);
+                }
+
+                if ((($flags & Dj_App_String_Util::KEEP_CASE) == 0) && ($cased_id !== $id)) {
+                    $id_problems[] = 'the wrong case';
+                }
+
+                if ($id_len > $max_len) {
+                    $id_problems[] = 'over the length limit';
+                }
+
+                if (($id_len > 0) && (($flags & Dj_App_String_Util::KEEP_LEADING_DASH) == 0) && (strpos('-_.', $id[0]) !== false)) {
+                    $id_problems[] = 'a separator at the start';
+                }
+
+                if (($id_len > 0) && (($flags & Dj_App_String_Util::KEEP_TRAILING_DASH) == 0) && (strpos('-_.', $id[$id_len - 1]) !== false)) {
+                    $id_problems[] = 'a separator at the end';
+                }
+
+                for ($i = 0; $i < $sep_count; $i++) {
+                    $doubled_sep = $sep_chars[$i] . $sep_chars[$i];
+
+                    if (strpos($id, $doubled_sep) !== false) {
+                        $id_problems[] = "a doubled $sep_chars[$i]";
+                    }
+                }
+
+                $dot_then_replace_char = '.' . $replace_char;
+                $replace_char_then_dot = $replace_char . '.';
+
+                if (($flags & Dj_App_String_Util::ALLOW_DOT) && ((strpos($id, $dot_then_replace_char) !== false) || (strpos($id, $replace_char_then_dot) !== false))) {
+                    $id_problems[] = 'a dot beside the replacement char';
+                }
+
+                $again_id = Dj_App_String_Util::formatStringId($id, $flags);
+
+                if ($again_id !== $id) {
+                    $id_problems[] = "a second call changes it to '$again_id'";
+                }
+
+                foreach ($id_problems as $id_problem) {
+                    $input_json = json_encode($input);
+                    $problems[] = "$input_json with flags $flags gave '$id': $id_problem";
+                }
+            }
+        }
+
+        $first_problems = array_slice($problems, 0, 20);
+        $first_problems_str = implode("\n", $first_problems);
+
+        $this->assertEmpty($problems, $first_problems_str);
+    }
+
+    /**
+     * Pins the inputs at the edges of what callers pass: a zero in any form comes back as the text
+     * '0', every other empty value as '', a list as its serialized text cleaned like any id, bytes
+     * outside the id's chars (a multi-byte letter, a tab, a NUL) as the separator, the dot fix-ups
+     * leaving one dot where they meet, and each flag's own job on an id the shortcut would pass.
+     */
+    public function testFormatStringIdEdgeInputs()
+    {
+        $int_zero_id = Dj_App_String_Util::formatStringId(0);
+
+        $this->assertSame('0', $int_zero_id);
+
+        $float_zero_id = Dj_App_String_Util::formatStringId(0.0);
+
+        $this->assertSame('0', $float_zero_id);
+
+        $text_zero_id = Dj_App_String_Util::formatStringId('0');
+
+        $this->assertSame('0', $text_zero_id);
+
+        $false_id = Dj_App_String_Util::formatStringId(false);
+
+        $this->assertSame('', $false_id);
+
+        $list_input = [ 'a', 'b', ];
+        $list_id = Dj_App_String_Util::formatStringId($list_input);
+
+        $this->assertSame('a_2_i_0_s_1_a_i_1_s_1_b', $list_id);
+
+        $multi_byte_id = Dj_App_String_Util::formatStringId('ünïcode');
+
+        $this->assertSame('n_code', $multi_byte_id);
+
+        $tab_id = Dj_App_String_Util::formatStringId("tab\tname");
+
+        $this->assertSame('tab_name', $tab_id);
+
+        $nul_id = Dj_App_String_Util::formatStringId("nul\0byte");
+
+        $this->assertSame('nul_byte', $nul_id);
+
+        $dots_id = Dj_App_String_Util::formatStringId('a._.b', Dj_App_String_Util::ALLOW_DOT);
+
+        $this->assertSame('a.b', $dots_id, 'two dots the fix-ups bring together become one');
+
+        $slug_dots_flags = Dj_App_String_Util::ALLOW_DOT | Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES;
+        $slug_dots_id = Dj_App_String_Util::formatStringId('a.-.b', $slug_dots_flags);
+
+        $this->assertSame('a.b', $slug_dots_id);
+
+        $underscores_dot_id = Dj_App_String_Util::formatStringId('a__.b', Dj_App_String_Util::ALLOW_DOT);
+
+        $this->assertSame('a.b', $underscores_dot_id);
+
+        $slug_case_id = Dj_App_String_Util::formatStringId('Dj-App', Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES);
+
+        $this->assertSame('dj-app', $slug_case_id);
+
+        $slug_underscore_id = Dj_App_String_Util::formatStringId('a_b', Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES);
+
+        $this->assertSame('a-b', $slug_underscore_id);
+
+        $kept_start_id = Dj_App_String_Util::formatStringId('-abc-', Dj_App_String_Util::KEEP_LEADING_DASH);
+
+        $this->assertSame('-abc', $kept_start_id);
+
+        $kept_end_id = Dj_App_String_Util::formatStringId('-abc-', Dj_App_String_Util::KEEP_TRAILING_DASH);
+
+        $this->assertSame('abc-', $kept_end_id);
+
+        $long_input = str_repeat('a', 256);
+        $long_id = Dj_App_String_Util::formatStringId($long_input);
+        $long_id_len = strlen($long_id);
+
+        $this->assertSame(255, $long_id_len);
+
+        $limit_input = str_repeat('a', 255);
+        $limit_id = Dj_App_String_Util::formatStringId($limit_input);
+
+        $this->assertSame($limit_input, $limit_id, 'an id at the limit is not cut');
+
+        $subdomain_input = str_repeat('a', 64);
+        $subdomain_id = Dj_App_String_Util::formatStringId($subdomain_input, Dj_App_String_Util::SHORTEN_TO_MAX_SUBDOMAIN_LENGTH);
+        $subdomain_id_len = strlen($subdomain_id);
+
+        $this->assertSame(63, $subdomain_id_len);
+    }
+
     public function testJsonEncodeArray()
     {
         $data = ['name' => 'test', 'value' => 123];
