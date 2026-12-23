@@ -1387,13 +1387,46 @@ class Dj_App_Util {
     }
 
     /**
-     * Quick check if it's an HTML for some tags
+     * Quick check if it's an HTML for some tags. With no params it looks for a whole page: <html
+     * or <head in the first 1 KB, or <body in the first 50 KB. any_tag counts any tag instead, so
+     * a fragment such as <p>Hi</p> is HTML too; len_bytes is how much of the start is read.
      * Dj_App_Util::isHTML($buff);
+     * Dj_App_Util::isHTML($buff, [ 'len_bytes' => 100, 'any_tag' => 1, ]);
      * @param string $buff
+     * @param array $params len_bytes (the windows above unless passed), any_tag (off unless passed)
      * @return bool
      */
-    public static function isHTML($buff) {
-        $small_buff = substr($buff, 0, 1 * 1024); // first ? KB
+    public static function isHTML($buff, $params = []) {
+        if (empty($buff) || !is_string($buff)) {
+            return false;
+        }
+
+        $len_bytes = 0;
+        $is_any_tag = false;
+
+        // Every page render asks with no params, and two field reads cost it more than the check
+        if (!empty($params)) {
+            $len_bytes = Dj_App_Util::getField('len_bytes', $params, 0, Dj_App_Util::CAST_ABS_INT);
+            $is_any_tag = Dj_App_Util::getField('any_tag', $params, false);
+        }
+
+        $head_len = empty($len_bytes) ? 1024 : $len_bytes;
+        $small_buff = substr($buff, 0, $head_len); // first ? KB
+
+        if ($is_any_tag) {
+            if (strpos($small_buff, '<') === false) {
+                return false;
+            }
+
+            // A tag that opens or closes an element, or starts a doctype or a comment, as in <p>,
+            // </div>, <br/>, <a href="x">, <!DOCTYPE html> or <!-- note -->. Not a tag: "a < b",
+            // <john@example.com>, <https://example.com>
+            if (preg_match('#<(?:!doctype\s|!--|/?[a-z][a-z\d]*(?:\s[^<>]*)?/?>)#i', $small_buff)) {
+                return true;
+            }
+
+            return false;
+        }
 
         if (stripos($small_buff, '<html') !== false) {
             return true;
@@ -1403,7 +1436,8 @@ class Dj_App_Util {
             return true;
         }
 
-        $small_buff = substr($buff, 0, 50 * 1024); // first ? KB
+        $body_len = empty($len_bytes) ? 50 * 1024 : $len_bytes;
+        $small_buff = substr($buff, 0, $body_len); // first ? KB
 
         if (stripos($small_buff, '<body') !== false) {
             return true;

@@ -76,6 +76,112 @@ class Dj_App_Util_Test extends TestCase {
         $this->assertEquals($exp_buff, $new_buff);
     }
 
+    /**
+     * Pins the page check that every rendered page goes through before content is injected: a
+     * page is HTML by its <html, <head or <body, while a fragment, plain text or a value that is
+     * not text is not.
+     */
+    public function testIsHtmlFindsAWholePage() {
+        $is_page_html = Dj_App_Util::isHTML('<!DOCTYPE html><html><head></head><body></body></html>');
+
+        $this->assertTrue($is_page_html, 'a page is HTML');
+
+        $late_body_buff = str_repeat("\n", 2048) . '<body>Hi</body>';
+        $is_late_body_html = Dj_App_Util::isHTML($late_body_buff);
+
+        $this->assertTrue($is_late_body_html, '<body> past the first 1 KB is still found');
+
+        $is_fragment_html = Dj_App_Util::isHTML('<p>Hi</p>');
+
+        $this->assertFalse($is_fragment_html, 'a fragment is not a page');
+
+        $is_text_html = Dj_App_Util::isHTML('Hello, this is plain text.');
+
+        $this->assertFalse($is_text_html);
+
+        $is_empty_html = Dj_App_Util::isHTML('');
+
+        $this->assertFalse($is_empty_html);
+
+        $list_buff = [ '<html>', ];
+        $is_list_html = Dj_App_Util::isHTML($list_buff);
+
+        $this->assertFalse($is_list_html, 'a value that is not text is not HTML');
+    }
+
+    /**
+     * Pins any_tag, which a mail sender uses to decide whether a body it was given is HTML: any
+     * tag in the window counts, a fragment included, while an address or a link in angle brackets
+     * and a lone less-than sign do not, and nothing past len_bytes is read.
+     */
+    public function testIsHtmlAnyTagFindsATagAtTheStart() {
+        $tag_params = [
+            'len_bytes' => 100,
+            'any_tag' => 1,
+        ];
+
+        $is_fragment_html = Dj_App_Util::isHTML('<p>Hi</p>', $tag_params);
+
+        $this->assertTrue($is_fragment_html, 'a fragment counts');
+
+        $is_break_html = Dj_App_Util::isHTML('Hello<br/>world', $tag_params);
+
+        $this->assertTrue($is_break_html, 'a self-closing tag counts');
+
+        $is_link_tag_html = Dj_App_Util::isHTML('<a href="https://example.com">Example</a>', $tag_params);
+
+        $this->assertTrue($is_link_tag_html, 'a tag with attributes counts');
+
+        $xhtml_buff = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" '
+            . '"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">' . "\n" . '<html>';
+
+        $is_xhtml_html = Dj_App_Util::isHTML($xhtml_buff, $tag_params);
+
+        $this->assertTrue($is_xhtml_html, 'a doctype counts, though <html> starts past byte 100');
+
+        $is_comment_html = Dj_App_Util::isHTML('<!-- note --> text', $tag_params);
+
+        $this->assertTrue($is_comment_html, 'a comment counts');
+
+        $is_address_html = Dj_App_Util::isHTML('Write to John <john@example.com> today', $tag_params);
+
+        $this->assertFalse($is_address_html, 'an address in angle brackets is not a tag');
+
+        $is_url_html = Dj_App_Util::isHTML('See <https://example.com> for more', $tag_params);
+
+        $this->assertFalse($is_url_html, 'a link in angle brackets is not a tag');
+
+        $is_less_than_html = Dj_App_Util::isHTML('if a < b then c', $tag_params);
+
+        $this->assertFalse($is_less_than_html, 'a lone less-than sign is not a tag');
+
+        $late_tag_buff = str_repeat('a', 100) . '<p>Hi</p>';
+        $is_late_tag_html = Dj_App_Util::isHTML($late_tag_buff, $tag_params);
+
+        $this->assertFalse($is_late_tag_html, 'a tag past len_bytes is not read');
+
+        $is_page_tag_html = Dj_App_Util::isHTML('<p>Hi</p>');
+
+        $this->assertFalse($is_page_tag_html, 'without any_tag a fragment is still not a page');
+    }
+
+    /**
+     * Pins len_bytes on the page check: it replaces both windows, so a page marker past it is not
+     * read, and the same buffer is still a page without the key.
+     */
+    public function testIsHtmlLenBytesLimitsThePageCheck() {
+        $late_html_buff = str_repeat(' ', 200) . '<html><body></body></html>';
+        $len_params = [ 'len_bytes' => 100, ];
+
+        $is_capped_html = Dj_App_Util::isHTML($late_html_buff, $len_params);
+
+        $this->assertFalse($is_capped_html, 'a page marker past len_bytes is not read');
+
+        $is_full_html = Dj_App_Util::isHTML($late_html_buff);
+
+        $this->assertTrue($is_full_html, 'without len_bytes the page is found');
+    }
+
     public function testReplaceTagContent()
     {
         // Test replacing existing content
