@@ -1091,9 +1091,7 @@ class Dj_App_File_Util {
      *  - convert "\" to "/" on Windows and in drive-letter paths only
      *  - collapse multiple "/" to single "/"
      *  - trim spaces
-     *  - optionally run removeSlash() if available in this class
-     *  - ensure leading "/" when the result is non-empty
-     *  - keep "/" for root; remove trailing "/" otherwise
+     *  - keep "/" for root; remove trailing slashes otherwise, with Dj_App_Util::removeSlash()
      *
      * @param string|null $path
      * @return string
@@ -1291,7 +1289,16 @@ class Dj_App_File_Util {
         }
 
         $path = Dj_App_File_Util::normalizePath($path);
-        $basename = basename($path);
+
+        // Cut at the last slash here, not with basename(): on PHP 7.4 basename() follows the
+        // locale and drops a name's leading non-Latin letters, so Отчет.pdf came back as .pdf.
+        $slash_pos = strrpos($path, '/');
+
+        if ($slash_pos === false) {
+            $basename = $path;
+        } else {
+            $basename = substr($path, $slash_pos + 1);
+        }
 
         return $basename;
     }

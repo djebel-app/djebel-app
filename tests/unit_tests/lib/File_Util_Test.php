@@ -969,6 +969,34 @@ class Dj_App_File_Util_Test extends TestCase {
         $this->assertEquals('file.txt', $result);
     }
 
+    /**
+     * Pins that a name keeps its non-Latin letters. On PHP 7.4, basename() follows the locale and
+     * cut Отчет.pdf down to .pdf; this suite runs on a PHP where it never did, so the test pins the
+     * output for any PHP that runs it, and a run on 7.4 is what showed the old failure.
+     */
+    public function testGetBasenameKeepsNonLatinName()
+    {
+        $bare_name = Dj_App_File_Util::getBasename('Отчет.pdf');
+
+        $this->assertSame('Отчет.pdf', $bare_name);
+
+        $nested_name = Dj_App_File_Util::getBasename('/docs/2026/Отчет.pdf');
+
+        $this->assertSame('Отчет.pdf', $nested_name);
+
+        $drive_name = Dj_App_File_Util::getBasename('C:\\Users\\Иван\\файл.txt');
+
+        $this->assertSame('файл.txt', $drive_name);
+
+        $dir_name = Dj_App_File_Util::getBasename('/docs/Отчети/');
+
+        $this->assertSame('Отчети', $dir_name);
+
+        $root_name = Dj_App_File_Util::getBasename('/');
+
+        $this->assertSame('', $root_name);
+    }
+
     public function testNormalizeExtJpeg()
     {
         $ext = 'jpeg';
