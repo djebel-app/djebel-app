@@ -198,6 +198,48 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertEquals('a_b', $result);
     }
 
+    /**
+     * Pins the key made from a value that is not a string, and the cut at 64 chars, since both
+     * hang on the one line that decides whether the value is cut.
+     */
+    public function testFormatKeyNonStringAndLongValues()
+    {
+        $float_key = Dj_App_String_Util::formatKey(4.5);
+
+        $this->assertSame('4_5', $float_key);
+
+        $negative_key = Dj_App_String_Util::formatKey(-5);
+
+        $this->assertSame('5', $negative_key);
+
+        $int_key = Dj_App_String_Util::formatKey(42);
+
+        $this->assertSame('42', $int_key);
+
+        $bool_key = Dj_App_String_Util::formatKey(true);
+
+        $this->assertSame('1', $bool_key);
+
+        $nul_key = Dj_App_String_Util::formatKey("nul\0key");
+
+        $this->assertSame('nul_key', $nul_key);
+
+        $path_key = Dj_App_String_Util::formatKey('a:b/c');
+
+        $this->assertSame('a_b_c', $path_key);
+
+        $long_value = str_repeat('k', 80);
+        $long_key = Dj_App_String_Util::formatKey($long_value);
+        $expected_long_key = str_repeat('k', 64);
+
+        $this->assertSame($expected_long_key, $long_key);
+
+        $max_value = str_repeat('k', 64);
+        $max_key = Dj_App_String_Util::formatKey($max_value);
+
+        $this->assertSame($max_value, $max_key);
+    }
+
     public function testSplitOnSeparatorsCsv()
     {
         $result = Dj_App_String_Util::splitOnSeparators('a,b,c');

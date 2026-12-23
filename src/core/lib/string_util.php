@@ -15,7 +15,9 @@ class Dj_App_String_Util
      */
     public static function trim($data, $extra_chars = '') {
         if ( is_scalar( $data ) ) {
-            $data = str_replace( "\0", '', $data );
+            if (strpos($data, "\0") !== false) {
+                $data = str_replace( "\0", '', $data );
+            }
 
             // Build character mask for trim
             $char_mask = " \t\n\r\0\x0B";
@@ -98,8 +100,17 @@ class Dj_App_String_Util
             return '';
         }
 
-        $str = substr($str, 0, 64); // let's work with small strings
-        $str = str_replace( ['-', ':', '/', "\0"], '_', $str);
+        // substr() also turns a number into the text the char loop below reads by offset, so only
+        // a string short enough skips it: 4.5 must become '4.5' before the loop, not stay a float
+        if (!is_string($str) || (strlen($str) > 64)) {
+            $str = substr($str, 0, 64); // let's work with small strings
+        }
+
+        // One scan for the four chars instead of str_replace()'s four passes: most keys have none
+        if (strpbrk($str, "-:/\0") !== false) {
+            $replace_chars = [ '-', ':', '/', "\0", ];
+            $str = str_replace($replace_chars, '_', $str);
+        }
 
         // check if it's alphanumeric before doing anything more resource intensive
         if (!Dj_App_String_Util::isAlphaNumericExt($str)) {
