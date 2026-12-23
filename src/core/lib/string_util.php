@@ -469,11 +469,13 @@ class Dj_App_String_Util
         // clear, so it goes straight to the cleaning and its dot fix-ups.
         if ($flags & Dj_App_String_Util::ALLOW_DOT) {
             $needs_replacing = true;
-        } elseif ($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) {
-            $id_chars_len = strspn($tag, Dj_App_String_Util::SLUG_CHARS);
-            $needs_replacing = $id_chars_len != $tag_len;
         } else {
-            $id_chars_len = strspn($tag, Dj_App_String_Util::ID_CHARS);
+            if ($flags & Dj_App_String_Util::FORMAT_CONVERT_TO_DASHES) {
+                $id_chars_len = strspn($tag, Dj_App_String_Util::SLUG_CHARS);
+            } else {
+                $id_chars_len = strspn($tag, Dj_App_String_Util::ID_CHARS);
+            }
+
             $needs_replacing = $id_chars_len != $tag_len;
         }
 
