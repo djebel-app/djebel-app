@@ -348,7 +348,8 @@ class Dj_App_Config {
      * @param mixed $fallback_val
      * @param array $attribs override: 1 puts $fallback_val in place of a value found in the env,
      *              and an empty $fallback_val removes the kept one; secret: 1 reads a password or a
-     *              key: it is used as written, only the filter named after the key sees it, and it is
+     *              key: it is used as written, it skips app.core.cfg and runs only the filter named
+     *              after the key, which a listener on a wildcard matching the key hears too, and it is
      *              never kept in the env
      * @return string
      */

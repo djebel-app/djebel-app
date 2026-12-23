@@ -86,10 +86,14 @@ $api_key = Dj_App_Config::cfg('app.core.lib.example.api_key', '', $cfg_attribs);
 ```
 
 It resolves through the same steps, and then it is used as written, with no system vars replaced;
-only the filter named after its key sees it, never `app.core.cfg`, which hears every setting; and it
-is never written back to the environment, where any code of the request, or a program it starts,
-could read it. A site supplies a secret through the server's environment, a constant, its `[app]`
-line, or a listener on that one key's filter.
+it skips `app.core.cfg`, which hears every setting, and runs only the filter named after its key;
+and it is never written back to the environment, where any code of the request, or a program it
+starts, could read it. A site supplies a secret through the server's environment, a constant, its
+`[app]` line, or a listener on that one key's filter.
+
+A listener registered on a wildcard that matches the key, such as `app.core.lib.*` or `*`, hears
+that filter too, and so the secret. Code that reads or logs filter values registers no wildcard
+listener.
 
 **A `.env` is an ini file, so its comments start with `;` — never `#`.** `#` is not an ini
 comment character: a `#` line containing a paren makes the whole file fail to parse, and an
