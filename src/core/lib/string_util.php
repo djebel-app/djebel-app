@@ -319,6 +319,8 @@ class Dj_App_String_Util
      * Dj_App_String_Util::isAlphaNumericExt();
      * a-z, A-Z, 0-9 plus extra allowed chars (default: _ and -).
      * Accepts any scalar input — int 42 is treated the same as string '42'.
+     * Something alphanumeric must be left once the extra chars are taken out, and that is not
+     * a lone 0: '__', '0' and '_0' are refused, '00' and 'a_0' pass.
      * @param string|int|float|bool $str
      * @param array|string $extra_chars Extra chars to allow. Default [ '_', '-', ]. Pass '_' or ['_'] for underscore only, [] for strict alphanumeric.
      * @return bool
@@ -330,9 +332,41 @@ class Dj_App_String_Util
         }
 
         $str = (string) $str;
+
+        // The default extras check against a ready mask. Other extras would need their mask built
+        // on each call, which measured slower than taking the extras out, so they do that.
+        // Strict: with == the list [ true, true ] matches too, and on PHP 7.4 [ 0, 0 ].
+        // [ '-', '_' ] takes the path below with the same answers and measured as fast; matching
+        // it here as well cost every other list about 30 ns.
+        if ($extra_chars === [ '_', '-', ]) {
+            $str_len = strlen($str);
+            $allowed_len = strspn($str, Dj_App_String_Util::ID_CHARS);
+
+            if ($allowed_len != $str_len) {
+                return false;
+            }
+
+            // Only extra chars and zeros: valid when two or more zeros are left once the extras go
+            $extra_zero_len = strspn($str, '_-0');
+
+            if ($extra_zero_len == $str_len) {
+                $zero_count = substr_count($str, '0');
+                $is_valid = $zero_count > 1;
+
+                return $is_valid;
+            }
+
+            return true;
+        }
+
         $extra_chars = (array) $extra_chars;
         $clean = str_replace($extra_chars, '', $str);
-        $is_valid = Dj_App_String_Util::isAlphaNumeric($clean);
+
+        if (empty($clean)) {
+            return false;
+        }
+
+        $is_valid = ctype_alnum($clean);
 
         return $is_valid;
     }
@@ -394,7 +428,7 @@ class Dj_App_String_Util
         // The pattern uses [a-z\d] + i flag (NOT \w) as the base because \w always includes _,
         // which would silently keep underscores even when extras=[]. The i flag makes [a-z]
         // case-insensitive (matches A-Z too) — same coverage as [a-zA-Z] but shorter pattern.
-        // Matches isAlphaNumericExt's strict ctype_alnum semantics for empty extras.
+        // With empty extras it keeps only the ASCII letters and digits the fast path above allows.
         static $pattern_cache = [];
 
         $extra_chars = (array) $extra_chars;

@@ -380,6 +380,74 @@ class Dj_App_String_Util_Test extends TestCase {
         $this->assertFalse($result_underscore);
     }
 
+    /**
+     * Pins the answers that hang on what is left once the extra chars are taken out: nothing, or a
+     * lone 0, is refused; two zeros or any other alphanumeric char passes, with the default extras
+     * and with others. Also pins that a byte outside ASCII is refused.
+     */
+    public function testIsAlphaNumericExtWithOnlyExtrasOrZeros()
+    {
+        $refused_inputs = [ '__', '-', '_-_', '_0', '0-', '-0-', "\xC3\xA9", 'a b', ];
+
+        foreach ($refused_inputs as $refused_input) {
+            $is_valid = Dj_App_String_Util::isAlphaNumericExt($refused_input);
+
+            $this->assertFalse($is_valid, 'refused: ' . bin2hex($refused_input));
+        }
+
+        $passed_inputs = [ '00', '_00', 'a_0', '0a', 'A-1', 'b', ];
+
+        foreach ($passed_inputs as $passed_input) {
+            $is_valid = Dj_App_String_Util::isAlphaNumericExt($passed_input);
+
+            $this->assertTrue($is_valid, 'passed: ' . $passed_input);
+        }
+
+        $option_chars = [ '_', '.', '-', ];
+        $dotted_key = Dj_App_String_Util::isAlphaNumericExt('app.site_url', $option_chars);
+
+        $this->assertTrue($dotted_key);
+
+        $dots_only = Dj_App_String_Util::isAlphaNumericExt('..', $option_chars);
+
+        $this->assertFalse($dots_only);
+
+        $dot_zero = Dj_App_String_Util::isAlphaNumericExt('.0', $option_chars);
+
+        $this->assertFalse($dot_zero);
+
+        $strict_zeros = Dj_App_String_Util::isAlphaNumericExt('00', []);
+
+        $this->assertTrue($strict_zeros);
+    }
+
+    /**
+     * Pins that the default extras in the other order give the default's answers, and that a list
+     * which only compares loosely equal to the default, [ true, true ], is not read as it: its
+     * chars are the text '1', as they always were.
+     */
+    public function testIsAlphaNumericExtWithDefaultExtrasSpelledOtherwise()
+    {
+        $reversed_chars = [ '-', '_', ];
+        $inputs = [ 'a-b_c', '__', '_0', '00', '0-', 'a b', ];
+
+        foreach ($inputs as $input) {
+            $expected = Dj_App_String_Util::isAlphaNumericExt($input);
+            $is_valid = Dj_App_String_Util::isAlphaNumericExt($input, $reversed_chars);
+
+            $this->assertSame($expected, $is_valid, 'input: ' . $input);
+        }
+
+        $bool_chars = [ true, true, ];
+        $underscored = Dj_App_String_Util::isAlphaNumericExt('a_b', $bool_chars);
+
+        $this->assertFalse($underscored);
+
+        $ones_only = Dj_App_String_Util::isAlphaNumericExt('11', $bool_chars);
+
+        $this->assertFalse($ones_only);
+    }
+
     public function testIsAlphaNumericWithValid()
     {
         $result = Dj_App_String_Util::isAlphaNumeric('hello123');
