@@ -15,19 +15,9 @@ This is the **Djebel PHP Framework** project - a custom PHP framework with:
 
 ### Directory Structure
 
-```
-djebel/
-├── github/djebel-app/          # Core framework (shared, minimal)
-│   └── src/core/lib/           # Core utilities (Dj_App_*)
-├── app/sites/djebel-live/      # Site-specific content
-│   ├── dj-content/             # Public content
-│   │   ├── plugins/            # Site plugins (MOST functionality)
-│   │   ├── themes/             # Site themes
-│   │   └── data/               # Public markdown files
-│   └── .ht_djebel/             # Private site data (auto-detected, see below)
-└── tests/                      # PHPUnit tests
-    └── unit_tests/lib/         # Unit tests for core lib
-```
+djebel-app's own folders are drawn in `.claude/CLAUDE.md`, under "Directory Structure". A site built
+on djebel follows the standard layout in `docs/install/deployment.md`: its plugins, themes and
+public content under `public/dj-content/`, its config and private data in `.ht_djebel/`.
 
 ### Private Directory (`.ht_djebel`)
 

@@ -115,6 +115,13 @@ outside this repo — never here, `.claude/` included (owner, 2026-09-16).
   described here only for its djebel part (owner, 2026-12-15).
   ❌ `cache: drop the old key so site X stops showing stale pages` ·
   ✅ `cache: a changed entry replaces the old one under the same key`
+- No doc here describes one maintainer's own machine: a workspace layout, a local path or host,
+  a checkout of a site. Every developer and maintainer of djebel reads these docs, and one
+  machine's setup would only confuse them, so a doc shows djebel's own layout and a made-up name
+  where it needs a site (`mysite/`). The same holds for the docs of djebel's plugins, themes and
+  libs. A note that only that machine needs can be kept with the planning docs (owner,
+  2026-12-23).
+  ❌ a tree of `~/code/djebel-app/` beside `~/code/sites/client-x/` · ✅ `mysite/public/dj-content/`
 
 ## Coding Standards (10x PHP Developer Rules)
 
@@ -950,6 +957,12 @@ tests/                # PHPUnit test suite
 ├── unit_tests/       # Unit tests
 ├── phpunit.xml       # Test configuration
 └── composer.json     # Test dependencies
+
+tools/                # CLI tools, the test runner among them (testing/run.php)
+
+docs/
+├── developers/       # Building plugins, themes, libs and sites; the config reference
+└── install/          # Laying out and deploying a site
 ```
 
 ### Configuration Management
