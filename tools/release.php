@@ -161,12 +161,11 @@ try {
 
         $header_block = $header_matches[1];
 
-        // Extract version from header
+        // Extract version from header: "dj_version: 1.0.0", not "dj_stable_version: 1.0.0"
         $ver_matches = [];
-        $has_version = preg_match('#^\s*version\s*:\s*([\d]+\.[\d]+[\.\d]*\S*)\s*$#mi', $header_block, $ver_matches);
 
-        if (empty($has_version)) {
-            throw new RuntimeException("Could not find version in plugin.php header");
+        if (!preg_match('#^\s*dj_version\s*:\s*([\d]+\.[\d]+[\.\d]*\S*)\s*$#mi', $header_block, $ver_matches)) {
+            throw new RuntimeException("Could not find dj_version in plugin.php header");
         }
 
         $version = trim($ver_matches[1]);
@@ -201,12 +200,11 @@ try {
 
         $header_block = $header_matches[1];
 
-        // Extract version from header
+        // Extract version from header: "dj_version: 1.0.0", not "dj_stable_version: 1.0.0"
         $ver_matches = [];
-        $has_version = preg_match('#^\s*version\s*:\s*([\d]+\.[\d]+[\.\d]*\S*)\s*$#mi', $header_block, $ver_matches);
 
-        if (empty($has_version)) {
-            throw new RuntimeException("Could not find version in theme index.php header");
+        if (!preg_match('#^\s*dj_version\s*:\s*([\d]+\.[\d]+[\.\d]*\S*)\s*$#mi', $header_block, $ver_matches)) {
+            throw new RuntimeException("Could not find dj_version in theme index.php header");
         }
 
         $version = trim($ver_matches[1]);

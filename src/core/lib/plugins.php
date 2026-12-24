@@ -243,8 +243,8 @@ class Dj_App_Plugins {
                     continue;
                 }
 
-                if (!empty($extr_res_obj->plugin_id)) {
-                    $plugin_id = Dj_App_Plugins::formatId($extr_res_obj->plugin_id);
+                if (!empty($extr_res_obj->dj_plugin_id)) {
+                    $plugin_id = Dj_App_Plugins::formatId($extr_res_obj->dj_plugin_id);
 
                     // The id the header names can be left off too.
                     if (!empty($switched_off_plugins)) {
@@ -263,11 +263,11 @@ class Dj_App_Plugins {
                 }
 
                 // if the plugin requires a higher version of the php skip it.
-                if (!empty($extr_res_obj->min_php_ver) && version_compare(PHP_VERSION, $extr_res_obj->min_php_ver, '<')) {
+                if (!empty($extr_res_obj->dj_min_php_ver) && version_compare(PHP_VERSION, $extr_res_obj->dj_min_php_ver, '<')) {
                     $skipped_plugins[] = [
                         'plugin_id' => $plugin_id,
                         'plugin_file' => $plugin_file_rel,
-                        'reason' => "PHP version is too low. Required: {$extr_res_obj->min_php_ver}",
+                        'reason' => "PHP version is too low. Required: {$extr_res_obj->dj_min_php_ver}",
                     ];
 
                     continue;
@@ -281,6 +281,42 @@ class Dj_App_Plugins {
                     $active_plugins = empty($ctx['active_plugins']) ? [] : $ctx['active_plugins'];
 
                     if (!empty($active_plugins) && empty($active_plugins[$plugin_file_rel])) {
+                        continue;
+                    }
+                }
+
+                // A dry run: the plugin loads its libs itself, when it needs them, so a request that
+                // never uses one doesn't pay for it.
+                if (!empty($extr_res_obj->dj_requires_lib)) {
+                    // The site may have left the loader off, and the plugin can't load its libs without it.
+                    require_once __DIR__ . '/lib.php';
+
+                    $lib_opts = [ 'dry_run' => true, ];
+                    $skip_reason = '';
+
+                    // Caught per plugin: a bad id in one header must not stop the plugins after it.
+                    try {
+                        $lib_res_obj = Dj_App_Lib::loadLib($extr_res_obj->dj_requires_lib, $lib_opts);
+
+                        if (!empty($lib_res_obj->missing_libs)) {
+                            $missing_libs = implode(', ', $lib_res_obj->missing_libs);
+                            $skip_reason = "Required lib is missing: {$missing_libs}";
+                        }
+                    } catch (Dj_App_Exception $e) {
+                        $error_msg = $e->getMessage();
+                        $skip_reason = "dj_requires_lib is not valid: {$error_msg}";
+                    }
+
+                    if (!empty($skip_reason)) {
+                        $skipped_plugin = [
+                            'plugin_id' => $plugin_id,
+                            'plugin_file' => $plugin_file_rel,
+                            'reason' => $skip_reason,
+                        ];
+
+                        $skipped_plugins[] = $skipped_plugin;
+                        Dj_App_Log::warn($skipped_plugin, __METHOD__);
+
                         continue;
                     }
                 }

@@ -184,8 +184,8 @@ try {
     $site_plugins = empty($site_plugins_load_res->data['plugins']) ? [] : $site_plugins_load_res->data['plugins'];
 
     foreach ($site_plugins as $id => $plugin) {
-        $plugin_name = empty($plugin['meta']['plugin_name']) ? '' : $plugin['meta']['plugin_name'];
-        $plugin_version = empty($plugin['meta']['version']) ? '1.0.0' : $plugin['meta']['version'];
+        $plugin_name = empty($plugin['dj_plugin_name']) ? '' : $plugin['dj_plugin_name'];
+        $plugin_version = empty($plugin['dj_version']) ? '1.0.0' : $plugin['dj_version'];
         $plugin_type = empty($plugin['type']) ? 'site' : $plugin['type'];
 
         $plugins[] = [
@@ -202,8 +202,8 @@ try {
     $system_plugins = empty($system_plugins_load_res->data['plugins']) ? [] : $system_plugins_load_res->data['plugins'];
 
     foreach ($system_plugins as $id => $plugin) {
-        $plugin_name = empty($plugin['meta']['plugin_name']) ? '' : $plugin['meta']['plugin_name'];
-        $plugin_version = empty($plugin['meta']['version']) ? '1.0.0' : $plugin['meta']['version'];
+        $plugin_name = empty($plugin['dj_plugin_name']) ? '' : $plugin['dj_plugin_name'];
+        $plugin_version = empty($plugin['dj_version']) ? '1.0.0' : $plugin['dj_version'];
         $plugin_type = empty($plugin['type']) ? 'system' : $plugin['type'];
 
         $plugins[] = [

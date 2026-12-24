@@ -1219,13 +1219,13 @@ BUFF_EOF;
      * method's own timing, so a caller taking the whole bag gets an internal mixed into the meta.
      */
     public function testExtractMetaInfoCarriesMetaUnderItsOwnKey() {
-        $meta_text = "plugin_name: Demo\nversion: 1.0.0";
+        $meta_text = "dj_plugin_name: Demo\ndj_version: 1.0.0";
         $res_obj = Dj_App_Util::extractMetaInfo($meta_text);
 
         $meta_info = $res_obj->meta_info;
 
-        $this->assertEquals('Demo', $meta_info['plugin_name'], 'the header fields are under the key');
-        $this->assertEquals('1.0.0', $meta_info['version']);
+        $this->assertEquals('Demo', $meta_info['dj_plugin_name'], 'the header fields are under the key');
+        $this->assertEquals('1.0.0', $meta_info['dj_version']);
         $this->assertArrayNotHasKey('exec_time', $meta_info, 'the timing stays out of the meta');
 
         $whole_bag = $res_obj->data();
@@ -1359,6 +1359,28 @@ META;
         $this->assertEquals(['plugin', 'utility', 'helper'], $meta['tags']);
         $this->assertIsArray($meta['keywords']);
         $this->assertEquals(['php', 'framework'], $meta['keywords']);
+    }
+
+    /**
+     * Pins that dj_plugin_name and dj_theme_name decide the type and keep their names in the result,
+     * and that the same field without the prefix decides nothing.
+     */
+    public function testExtractMetaInfoTypeComesFromPrefixedNames() {
+        $type_cases = [
+            'dj_plugin_name: Djebel Example' => 'plugin',
+            'dj_theme_name: Djebel Example' => 'theme',
+            'plugin_name: Djebel Example' => '',
+            'theme_name: Djebel Example' => '',
+        ];
+
+        foreach ($type_cases as $meta_text => $expected_type) {
+            $res_obj = Dj_App_Util::extractMetaInfo($meta_text);
+
+            $this->assertEquals($expected_type, $res_obj->meta_info['type'], $meta_text);
+        }
+
+        $res_obj = Dj_App_Util::extractMetaInfo('dj_min_php_ver: 7.4');
+        $this->assertEquals('7.4', $res_obj->dj_min_php_ver, 'a field keeps its dj_ name');
     }
 
     /**

@@ -19,8 +19,10 @@ class Dj_App_Lib {
      * The Result carries `loaded` (bool: every exactly-requested lib loaded), `loaded_libs` (the
      * ids that actually loaded) and `missing_libs` (the exact ids that did not); a missing exact
      * id is logged as a warning.
+     * With `dry_run` nothing is loaded or logged: `missing_libs` names the exact ids with no lib
+     * file, and `loaded` stays false.
      * @param string|array $lib
-     * @param array $extra_opts
+     * @param array $extra_opts dir (where the libs are, the site's lib dir by default), dry_run
      * @return Dj_App_Result
      * @throws Dj_App_Exception
      */
@@ -109,6 +111,8 @@ class Dj_App_Lib {
 
         $ids = array_unique($ids);
         $entry_file = self::ENTRY_FILE;
+        $is_dry_run = !empty($extra_opts['dry_run']);
+        $found_ids = [];
         $loaded_ids = [];
 
         foreach ($ids as $id) {
@@ -116,24 +120,32 @@ class Dj_App_Lib {
 
             // Absent = the graceful "load it if it's there" case — soft, never an error. Ids are
             // already validated: exact ids at the split above, glob matches come from the dir itself.
-            if (is_file($lib_file)) {
-                require_once $lib_file;
-                $loaded_ids[] = $id;
+            if (!is_file($lib_file)) {
+                continue;
             }
+
+            $found_ids[] = $id;
+
+            if ($is_dry_run) {
+                continue;
+            }
+
+            require_once $lib_file;
+            $loaded_ids[] = $id;
         }
 
         // An exact id the caller named but that never loaded is a likely typo or missing install:
         // warn so it surfaces in the logs, without failing — the load stays soft (a caller that can
         // carry on without it does). A glob matching nothing is not a miss; it asked for what's there.
-        $missing_ids = array_diff($exact_ids, $loaded_ids);
+        $missing_ids = array_diff($exact_ids, $found_ids);
 
-        if (!empty($missing_ids)) {
+        if (!empty($missing_ids) && !$is_dry_run) {
             Dj_App_Log::warn(['missing' => $missing_ids, 'dir' => $lib_dir], __METHOD__);
         }
 
         // loaded is TRUE when every exactly-requested lib loaded — so a caller loading one specific
         // lib gets loaded === true when it is there; globs are best-effort and never make it false.
-        $res_obj->loaded = empty($missing_ids);
+        $res_obj->loaded = empty($missing_ids) && !$is_dry_run;
         $res_obj->loaded_libs = $loaded_ids;
 
         // Which exact ids never loaded, so a caller can name them without re-deriving the

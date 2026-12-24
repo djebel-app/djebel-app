@@ -1,6 +1,6 @@
 <?php
 /*
-plugin_name: Switched On Fixture
+dj_plugin_name: Switched On Fixture
 */
 
 // A plugin nothing leaves off: its class shows that it loaded.

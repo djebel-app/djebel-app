@@ -1136,14 +1136,14 @@ class Dj_App_Util {
 
         if (isset($a['priority'])) {
             $a_prio = $a['priority'];
-        } elseif (isset($a['load_priority'])) {
-            $a_prio = $a['load_priority'];
+        } elseif (isset($a['dj_load_priority'])) {
+            $a_prio = $a['dj_load_priority'];
         }
 
         if (isset($b['priority'])) {
             $b_prio = $b['priority'];
-        } elseif (isset($b['load_priority'])) {
-            $b_prio = $b['load_priority'];
+        } elseif (isset($b['dj_load_priority'])) {
+            $b_prio = $b['dj_load_priority'];
         }
 
         $a_prio = (int) $a_prio;
@@ -1251,9 +1251,9 @@ class Dj_App_Util {
 
             $meta['type']  = '';
 
-            if (!empty($meta['plugin_name'])) {
+            if (!empty($meta['dj_plugin_name'])) {
                 $meta['type'] = 'plugin';
-            } else if (!empty($meta['theme_name'])) {
+            } else if (!empty($meta['dj_theme_name'])) {
                 $meta['type'] = 'theme';
             }
 

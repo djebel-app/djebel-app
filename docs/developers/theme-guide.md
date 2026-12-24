@@ -17,7 +17,7 @@ the `data/app/themes/` dir, the `djebel.com/themes/` URL), so repeating `theme` 
 | What | Form | Example |
 |------|------|---------|
 | repo / directory | `djebel-<name>` | `djebel-clear` |
-| `theme_uri` slug | `https://djebel.com/themes/djebel-<name>` | `…/djebel-clear` |
+| `dj_theme_uri` slug | `https://djebel.com/themes/djebel-<name>` | `…/djebel-clear` |
 | `app.ini` `theme_id` | `djebel-<name>` | `djebel-clear` |
 | data subdir | `getCorePrivateDataDir(['theme' => 'djebel-<name>'])` | `…/themes/djebel-clear` |
 
@@ -28,7 +28,7 @@ the **fully-described** prefix.
 
 | What | Form | Example |
 |------|------|---------|
-| `text_domain` | `djebel-theme-<name>` | `djebel-theme-clear` |
+| `dj_text_domain` | `djebel-theme-<name>` | `djebel-theme-clear` |
 | CSS / JS classes & ids | `djebel-theme-<name>-<descriptor>` | `djebel-theme-clear-site-header` |
 
 ### Tier 3: hooks, `app.theme.<name>.*`
@@ -67,25 +67,25 @@ A new theme gets its repo in https://github.com/djebel-app-themes/ and its folde
 
 ## Theme Header
 
-The main file is `index.php` and opens with a header comment block. `theme_uri` is the
-repo-context (Tier 1) form, `text_domain` the global (Tier 2) form:
+The main file is `index.php` and opens with a header comment block. `dj_theme_uri` is the
+repo-context (Tier 1) form, `dj_text_domain` the global (Tier 2) form:
 
 ```php
 <?php
 /*
-theme_name: Clear
-theme_uri: https://djebel.com/themes/djebel-clear
-description: Clean, minimal blog theme. Large serif fonts, centered layout with sidebar.
-version: 1.0.0
-tags: minimal, clean, blog, serif, sidebar
-stable_version: 1.0.0
-min_php_ver: 5.6
-min_dj_app_ver: 1.0.0
-tested_with_dj_app_ver: 1.0.0
-author_name: Svetoslav Marinov (Slavi)
-company_name: Orbisius
-author_uri: https://orbisius.com
-text_domain: djebel-theme-clear
+dj_theme_name: Clear
+dj_theme_uri: https://djebel.com/themes/djebel-clear
+dj_description: Clean, minimal blog theme. Large serif fonts, centered layout with sidebar.
+dj_version: 1.0.0
+dj_tags: minimal, clean, blog, serif, sidebar
+dj_stable_version: 1.0.0
+dj_min_php_ver: 7.4
+dj_min_dj_app_ver: 1.0.0
+dj_tested_with_dj_app_ver: 1.0.0
+dj_author_name: Svetoslav Marinov (Slavi)
+dj_company_name: Orbisius
+dj_author_uri: https://orbisius.com
+dj_text_domain: djebel-theme-clear
 */
 ?>
 ```

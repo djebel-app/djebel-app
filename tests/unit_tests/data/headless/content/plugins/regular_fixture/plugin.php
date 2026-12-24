@@ -1,6 +1,6 @@
 <?php
 /*
-plugin_name: Regular Fixture
+dj_plugin_name: Regular Fixture
 */
 
 // A regular plugin for the bootstrap tests: its class shows that it loaded.

@@ -6,12 +6,16 @@ class Dj_App_Lib_Test extends TestCase {
 
     private function getLibDir()
     {
-        return DJEBEL_APP_TEST_DATA_DIR . '/lib';
+        $lib_dir = DJEBEL_APP_TEST_DATA_DIR . '/lib';
+
+        return $lib_dir;
     }
 
     public function testLoadLibLoadsPresentLib()
     {
-        $res_obj = Dj_App_Lib::loadLib('djebel-test-lib', [ 'dir' => $this->getLibDir(), ]);
+        $lib_dir = $this->getLibDir();
+        $load_opts = [ 'dir' => $lib_dir, ];
+        $res_obj = Dj_App_Lib::loadLib('djebel-test-lib', $load_opts);
 
         $this->assertTrue($res_obj->isSuccess());
         $this->assertTrue(class_exists('Djebel_Test_Lib'));
@@ -20,7 +24,9 @@ class Dj_App_Lib_Test extends TestCase {
     public function testLoadLibSoftSkipsAbsentLib()
     {
         // Valid id, but no such lib on disk — the "load it if it's there" case: no throw.
-        $res_obj = Dj_App_Lib::loadLib('djebel-absent-lib', [ 'dir' => $this->getLibDir(), ]);
+        $lib_dir = $this->getLibDir();
+        $load_opts = [ 'dir' => $lib_dir, ];
+        $res_obj = Dj_App_Lib::loadLib('djebel-absent-lib', $load_opts);
 
         $this->assertTrue($res_obj->isSuccess());
         $this->assertFalse(class_exists('Djebel_Absent_Lib'));
@@ -43,9 +49,45 @@ class Dj_App_Lib_Test extends TestCase {
         $this->assertContains('djebel-test-lib', $res_obj->loaded_libs, 'the present one still loaded');
     }
 
+    /**
+     * Pins that a dry run only looks: the lib's file never runs, the missing one is named, and
+     * the Result doesn't claim that anything loaded.
+     */
+    public function testLoadLibDryRunLoadsNothing()
+    {
+        $lib_dir_opts = [
+            'prefix' => 'dj_dry_run_libs',
+            'ext' => '',
+        ];
+
+        $lib_dir = Dj_App_File_Util::generateTempFile($lib_dir_opts);
+        $lib_file = $lib_dir . '/dry-run-lib/lib.php';
+
+        $write_res = Dj_App_File_Util::write($lib_file, "<?php\nclass Dj_App_Test_Dry_Run_Lib {}\n");
+        $this->assertTrue($write_res->isSuccess(), 'Failed to write the lib fixture');
+
+        $load_opts = [ 'dir' => $lib_dir, 'dry_run' => true, ];
+        $res_obj = Dj_App_Lib::loadLib('dry-run-lib, djebel-absent-lib', $load_opts);
+
+        $this->assertEquals([ 'djebel-absent-lib', ], $res_obj->missing_libs, 'only the absent lib is missing');
+
+        $res_obj = Dj_App_Lib::loadLib('dry-run-lib', $load_opts);
+
+        $this->assertEmpty($res_obj->missing_libs, 'the lib is there');
+        $this->assertFalse($res_obj->loaded, 'a dry run never reports a load');
+        $this->assertEmpty($res_obj->loaded_libs, 'no lib is listed as loaded');
+        $this->assertFalse(class_exists('Dj_App_Test_Dry_Run_Lib', false), 'the lib file did not run');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($lib_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the lib fixture was removed');
+    }
+
     public function testLoadLibAcceptsArrayOfIds()
     {
-        $res_obj = Dj_App_Lib::loadLib([ 'djebel-test-lib', 'djebel-absent-lib', ], [ 'dir' => $this->getLibDir(), ]);
+        $lib_dir = $this->getLibDir();
+        $lib_ids = [ 'djebel-test-lib', 'djebel-absent-lib', ];
+        $load_opts = [ 'dir' => $lib_dir, ];
+        $res_obj = Dj_App_Lib::loadLib($lib_ids, $load_opts);
 
         $this->assertTrue($res_obj->isSuccess());
         $this->assertTrue(class_exists('Djebel_Test_Lib'));
@@ -53,17 +95,23 @@ class Dj_App_Lib_Test extends TestCase {
 
     public function testLoadLibThrowsOnTraversalId()
     {
+        $lib_dir = $this->getLibDir();
+        $load_opts = [ 'dir' => $lib_dir, ];
+
         $this->expectException(Dj_App_Exception::class);
 
-        Dj_App_Lib::loadLib('../../etc/passwd', [ 'dir' => $this->getLibDir(), ]);
+        $res_obj = Dj_App_Lib::loadLib('../../etc/passwd', $load_opts);
     }
 
     public function testLoadLibIsIdempotent()
     {
         // require_once — loading twice must not fatal and stays successful.
-        Dj_App_Lib::loadLib('djebel-test-lib', [ 'dir' => $this->getLibDir(), ]);
-        $res_obj = Dj_App_Lib::loadLib('djebel-test-lib', [ 'dir' => $this->getLibDir(), ]);
+        $lib_dir = $this->getLibDir();
+        $load_opts = [ 'dir' => $lib_dir, ];
+        $first_res_obj = Dj_App_Lib::loadLib('djebel-test-lib', $load_opts);
+        $res_obj = Dj_App_Lib::loadLib('djebel-test-lib', $load_opts);
 
+        $this->assertTrue($first_res_obj->isSuccess());
         $this->assertTrue($res_obj->isSuccess());
     }
 

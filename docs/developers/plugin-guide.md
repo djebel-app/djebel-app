@@ -38,7 +38,7 @@ container already says "plugin" — repeating it is redundant.
 | What | Form | Example |
 |------|------|---------|
 | repo / directory | `djebel-<name>` | `djebel-contact` |
-| `plugin_uri` slug | `https://djebel.com/plugins/djebel-<name>` | `…/djebel-contact` |
+| `dj_plugin_uri` slug | `https://djebel.com/plugins/djebel-<name>` | `…/djebel-contact` |
 | data subdir | `getCorePrivateDataDir(['plugin' => 'djebel-<name>'])` | `…/plugins/djebel-contact` |
 | option keys | `plugins.djebel-<name>.<key>` | `plugins.djebel-contact.to_email` |
 
@@ -49,7 +49,7 @@ browser. They carry the **fully-described** prefix so two plugins can never coll
 
 | What | Form | Example |
 |------|------|---------|
-| `text_domain` | `djebel-plugin-<name>` | `djebel-plugin-contact` |
+| `dj_text_domain` | `djebel-plugin-<name>` | `djebel-plugin-contact` |
 | CSS / JS classes & ids | `djebel-plugin-<name>-<descriptor>` | `djebel-plugin-contact-email-input` |
 | form field names | `djebel_plugin_<name>_<field>` | `djebel_plugin_contact_email` |
 | PHP class | `Djebel_Plugin_<Name>` | `Djebel_Plugin_Contact` |
@@ -165,29 +165,46 @@ not.
 
 ## Plugin Header
 
-The main file is `plugin.php` and opens with a header comment block. Note `plugin_uri` is the
-repo-context (Tier 1) form, `text_domain` the global (Tier 2) form:
+The main file is `plugin.php` and opens with a header comment block. Note `dj_plugin_uri` is the
+repo-context (Tier 1) form, `dj_text_domain` the global (Tier 2) form:
 
 ```php
 <?php
 /*
-plugin_name: Djebel Contact
-plugin_uri: https://djebel.com/plugins/djebel-contact
-description: Contact form plugin
-version: 1.0.0
-load_priority: 20
-tags: contact, contact form
-stable_version: 1.0.0
-min_php_ver: 5.6
-min_dj_app_ver: 1.0.0
-tested_with_dj_app_ver: 1.0.0
-author_name: Svetoslav Marinov (Slavi)
-company_name: Orbisius
-author_uri: https://orbisius.com
-text_domain: djebel-plugin-contact
-license: gpl2
+dj_plugin_name: Djebel Contact
+dj_plugin_uri: https://djebel.com/plugins/djebel-contact
+dj_description: Contact form plugin
+dj_version: 1.0.0
+dj_load_priority: 20
+dj_tags: contact, contact form
+dj_stable_version: 1.0.0
+dj_min_php_ver: 7.4
+dj_min_dj_app_ver: 1.0.0
+dj_tested_with_dj_app_ver: 1.0.0
+dj_author_name: Svetoslav Marinov (Slavi)
+dj_company_name: Orbisius
+dj_author_uri: https://orbisius.com
+dj_text_domain: djebel-plugin-contact
+dj_license: gpl2
+dj_requires_lib: djebel-core-lib-mailer
 */
 ```
+
+Every field starts with `dj_`, which tells a reader that the field is djebel's. Its name is the same
+in the header and in the code. Djebel ignores a field without the prefix, `version` for example.
+
+Djebel acts on three of these fields; the others describe the plugin:
+
+- `dj_load_priority`: a lower number loads first.
+- `dj_min_php_ver`: a plain version, `7.4`, meaning that one or newer. On an older PHP the plugin is
+  skipped. A range such as `^7.4` or `>=7.4` is not understood, and the check then stops nothing.
+- `dj_requires_lib`: the ids of the libs the plugin can't work without, separated by commas. When one
+  is missing from the site's lib dir, the plugin is skipped and the log names the lib. A lib the
+  plugin can do without stays off the list.
+
+`dj_requires_lib` only checks that the libs are there. The plugin still loads each one where it needs
+it, with `Dj_App_Lib::loadLib('<lib_id>')`, so a request that never uses a lib doesn't pay for it.
+The call works even when the site left `load_lib_loader` off.
 
 ## Bootstrapping
 

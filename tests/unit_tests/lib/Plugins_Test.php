@@ -291,6 +291,53 @@ class Dj_App_Plugins_Test extends TestCase {
     }
 
     /**
+     * Pins that a plugin whose lib is missing is reported with the lib's name, and one whose
+     * dj_requires_lib holds a bad id with that reason, since the entry is what tells a site owner
+     * what to add.
+     */
+    public function testMissingLibIsReportedWithItsName()
+    {
+        $plugins_dir_opts = [
+            'prefix' => 'dj_lib_plugins',
+            'ext' => '',
+        ];
+
+        $plugins_dir = Dj_App_File_Util::generateTempFile($plugins_dir_opts);
+
+        $requires_lib_lines = [
+            'bad-lib-id' => '../some-lib',
+            'missing-lib' => 'djebel-absent-lib, djebel-absent-lib-two',
+        ];
+
+        foreach ($requires_lib_lines as $plugin_id => $requires_lib) {
+            $plugin_file = $plugins_dir . '/' . $plugin_id . '/plugin.php';
+            $plugin_src = "<?php\n/*\ndj_plugin_name: {$plugin_id}\ndj_requires_lib: {$requires_lib}\n*/\n";
+
+            $write_res = Dj_App_File_Util::write($plugin_file, $plugin_src);
+            $this->assertTrue($write_res->isSuccess(), 'Failed to write the plugin fixture');
+        }
+
+        $load_params = [
+            'dir' => $plugins_dir,
+        ];
+
+        $load_res_obj = Dj_App_Plugins::loadPlugins($load_params);
+        $skipped_reasons = [];
+
+        foreach ($load_res_obj->skipped_plugins as $skipped_plugin) {
+            $skipped_reasons[$skipped_plugin['plugin_id']] = $skipped_plugin['reason'];
+        }
+
+        $this->assertTrue($load_res_obj->isSuccess(), 'the loader ran to its end');
+        $this->assertEmpty($load_res_obj->plugins, 'neither plugin loaded');
+        $this->assertEquals('dj_requires_lib is not valid: Invalid lib id', $skipped_reasons['bad-lib-id'], 'the bad id is the reason');
+        $this->assertEquals('Required lib is missing: djebel-absent-lib, djebel-absent-lib-two', $skipped_reasons['missing-lib'], 'both missing libs are named');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($plugins_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
      * Pins that the flags a caller passes survive into the per-plugin checks. A system plugin
      * carries no meta header, so it loads only while 'is_system' is still there to be read.
      */
@@ -358,7 +405,7 @@ class Dj_App_Plugins_Test extends TestCase {
         // Written fresh for every test: a file that was already included does not run again, so
         // a shared fixture would crash only in whichever test happened to run first.
         $crash_msg_src = var_export($params['crash_msg'], true);
-        $plugin_src = "<?php\n/*\nplugin_name: Crash Fixture\n*/\n\nthrow new Exception($crash_msg_src);\n";
+        $plugin_src = "<?php\n/*\ndj_plugin_name: Crash Fixture\n*/\n\nthrow new Exception($crash_msg_src);\n";
         $plugin_file = $plugins_dir . '/crash-fixture/plugin.php';
 
         $write_res = Dj_App_File_Util::write($plugin_file, $plugin_src);

@@ -1955,22 +1955,23 @@ All plugins must have standardized headers:
 ```php
 <?php
 /*
-plugin_name: Plugin Name
-plugin_uri: https://example.com/plugins/plugin-name
-description: Brief description
-version: 1.0.0
-load_priority: 20
-tags: tag1, tag2
-stable_version: 1.0.0
-min_php_ver: 7.4
-min_dj_app_ver: 1.0.0
-tested_with_dj_app_ver: 1.0.0
-author_name: Author Name
-company_name: Company Name
-author_uri: https://example.com
-text_domain: plugin-name
-license: gpl2
-requires: dependency-plugin
+dj_plugin_name: Plugin Name
+dj_plugin_uri: https://example.com/plugins/plugin-name
+dj_description: Brief description
+dj_version: 1.0.0
+dj_load_priority: 20
+dj_tags: tag1, tag2
+dj_stable_version: 1.0.0
+dj_min_php_ver: 7.4
+dj_min_dj_app_ver: 1.0.0
+dj_tested_with_dj_app_ver: 1.0.0
+dj_author_name: Author Name
+dj_company_name: Company Name
+dj_author_uri: https://example.com
+dj_text_domain: plugin-name
+dj_license: gpl2
+dj_requires: dependency-plugin
+dj_requires_lib: lib-one, lib-two
 */
 ```
 

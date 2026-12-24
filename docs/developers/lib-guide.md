@@ -25,11 +25,11 @@ A lib is a folder in the site's private dir, `.ht_djebel/app/lib/<lib_id>/`, and
 ```php
 <?php
 /*
-lib_id: djebel-core-lib-csv
-lib_name: Djebel Core CSV
-version: 1.0.0
-description: Assoc-row CSV reading and writing.
-min_php_ver: 7.4
+dj_lib_id: djebel-core-lib-csv
+dj_lib_name: Djebel Core CSV
+dj_version: 1.0.0
+dj_description: Assoc-row CSV reading and writing.
+dj_min_php_ver: 7.4
 */
 ```
 
@@ -42,7 +42,8 @@ needs it first, following
 ## Loading it
 
 - **On demand:** `Dj_App_Lib::loadLib('<lib_id>')`, once the loader is on: `[app] load_lib_loader = 1`
-  in app.ini, or `DJEBEL_APP_CORE_LOAD_LIB_LOADER=1` in the environment.
+  in app.ini, or `DJEBEL_APP_CORE_LOAD_LIB_LOADER=1` in the environment. A plugin with
+  `dj_requires_lib` in its header ([Plugin Header](plugin-guide.md#plugin-header)) turns it on by itself.
 - **At bootstrap:** `[app] load_libs` set to `1`, `true` or `*` loads them all, or to a list of ids
   or globs (`orbisius*`).
 

@@ -1,6 +1,6 @@
 <?php
 /*
-plugin_name: Init Throw Fixture
+dj_plugin_name: Init Throw Fixture
 */
 
 // Throws from app.core.init, so the bootstrap tests see djebel's error answer on a page and in

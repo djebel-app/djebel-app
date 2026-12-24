@@ -1,6 +1,6 @@
 <?php
 /*
-plugin_name: Switched Off Dashed Fixture
+dj_plugin_name: Switched Off Dashed Fixture
 */
 
 // A dashed folder the loader tests leave off by its folder id.

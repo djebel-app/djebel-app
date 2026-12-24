@@ -250,6 +250,64 @@ class Dj_App_Bootstrap_Test extends TestCase {
     }
 
     /**
+     * Pins dj_requires_lib on a site that left the lib loader off: a plugin whose lib is there loads
+     * and can load that lib itself, the lib doesn't run before it does, and a plugin with a
+     * missing lib or a bad id is skipped without stopping the others.
+     */
+    public function testRequiresLibSkipsOnlyPluginsWithAMissingLib()
+    {
+        $site_dir_opts = [
+            'prefix' => 'dj_requires_lib',
+            'ext' => '',
+        ];
+
+        $site_dir = Dj_App_File_Util::generateTempFile($site_dir_opts);
+        $plugins_dir = $site_dir . '/content/plugins';
+        $lib_dir = $site_dir . '/private/app/lib';
+
+        // The header line of each plugin, and the code it runs after printing its name.
+        $load_lib_src = "Dj_App_Lib::loadLib('present-lib');";
+
+        $plugin_cases = [
+            'aaa-bad-id' => [ 'header' => 'dj_requires_lib: ../present-lib', 'src' => '', ],
+            'bbb-missing' => [ 'header' => 'dj_requires_lib: present-lib, absent-lib', 'src' => '', ],
+            'ccc-present' => [ 'header' => 'dj_requires_lib: present-lib', 'src' => $load_lib_src, ],
+            'ddd-list' => [ 'header' => 'dj_requires_lib: [present-lib, second-lib]', 'src' => '', ],
+            'eee-empty' => [ 'header' => 'dj_requires_lib:', 'src' => '', ],
+        ];
+
+        $fixture_files = [
+            $lib_dir . '/present-lib/lib.php' => "<?php\necho '(present-lib ran)';\n",
+            $lib_dir . '/second-lib/lib.php' => "<?php\necho '(second-lib ran)';\n",
+        ];
+
+        foreach ($plugin_cases as $plugin_id => $plugin_case) {
+            $plugin_file = $plugins_dir . '/' . $plugin_id . '/plugin.php';
+            $plugin_src = "<?php\n/*\ndj_plugin_name: {$plugin_id}\n{$plugin_case['header']}\n*/\n\necho '({$plugin_id})';\n{$plugin_case['src']}\n";
+            $fixture_files[$plugin_file] = $plugin_src;
+        }
+
+        foreach ($fixture_files as $fixture_file => $fixture_src) {
+            $write_res = Dj_App_File_Util::write($fixture_file, $fixture_src);
+            $this->assertTrue($write_res->isSuccess(), "Failed to write the fixture: {$fixture_file}");
+        }
+
+        $boot_env = [
+            'DJEBEL_APP_CONTENT_DIR' => $site_dir . '/content',
+            'DJEBEL_APP_PRIVATE_DIR' => $site_dir . '/private',
+            'DJEBEL_APP_CORE_HEADLESS' => '1',
+        ];
+
+        $boot_res = $this->runBoot($boot_env);
+
+        $this->assertNotEmpty($boot_res['report'], "the boot returned to its caller: {$boot_res['errors']}");
+        $this->assertEquals('(ccc-present)(present-lib ran)(ddd-list)(eee-empty)', $boot_res['output'], 'only the two plugins with an unusable lib were skipped, and only the asked-for lib ran');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($site_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the site fixture was removed');
+    }
+
+    /**
      * Boots djebel in a child process over the fixtures and reads its report.
      * @param array $boot_env env vars for this case, on top of the fixture dirs
      * @return array output (what the boot printed), report (decoded; empty when the boot ended in
