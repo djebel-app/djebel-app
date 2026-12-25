@@ -1399,6 +1399,102 @@ class Dj_App_Request_Test extends TestCase
     }
 
     /**
+     * Pins that the site's address names only the host the request was sent to. Another header may
+     * add a port to that host but never name another one, and a value that is no host name is
+     * passed over: the address goes into every link of the page, and a cache may give that page to
+     * other visitors.
+     */
+    public function testGetSiteUrlKeepsTheRequestedHost()
+    {
+        $site_url_cases = [
+            'a host' => [
+                'headers' => [ 'HTTP_HOST' => 'example.com', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'a host with www' => [
+                'headers' => [ 'HTTP_HOST' => 'www.example.com', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'a host with a port' => [
+                'headers' => [ 'HTTP_HOST' => 'app_dev:8443', ],
+                'site_url' => 'http://app_dev:8443/',
+            ],
+            'an IPv6 address with a port' => [
+                'headers' => [ 'HTTP_HOST' => '[::1]:8080', ],
+                'site_url' => 'http://[::1]:8080/',
+            ],
+            'a proxy that adds the port' => [
+                'headers' => [ 'HTTP_HOST' => 'example.com', 'HTTP_X_FORWARDED_HOST' => 'example.com:3443', ],
+                'site_url' => 'http://example.com:3443/',
+            ],
+            'a proxy that sends no Host' => [
+                'headers' => [ 'HTTP_X_FORWARDED_HOST' => 'example.com:3443', 'SERVER_NAME' => 'internal', ],
+                'site_url' => 'http://example.com:3443/',
+            ],
+            'the server name alone' => [
+                'headers' => [ 'SERVER_NAME' => 'example.com', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'another host with a port' => [
+                'headers' => [ 'HTTP_HOST' => 'example.com', 'HTTP_X_FORWARDED_HOST' => 'evil.example:443', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'another host that starts with the same name' => [
+                'headers' => [ 'HTTP_HOST' => 'example.com', 'HTTP_X_FORWARDED_HOST' => 'example.com.evil.example:443', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'markup in the forwarded host' => [
+                'headers' => [ 'HTTP_HOST' => 'example.com', 'HTTP_X_FORWARDED_HOST' => 'x"><b>y</b>:443', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'markup in the host' => [
+                'headers' => [ 'HTTP_HOST' => 'x"onclick="y:443', 'SERVER_NAME' => 'example.com', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'a slash in the host' => [
+                'headers' => [ 'HTTP_HOST' => 'evil.example/x', 'SERVER_NAME' => 'example.com', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'raw Cyrillic in the host' => [
+                'headers' => [ 'HTTP_HOST' => 'пример.бг', 'SERVER_NAME' => 'example.com', ],
+                'site_url' => 'http://example.com/',
+            ],
+            'nothing but markup' => [
+                'headers' => [ 'HTTP_HOST' => 'x"onclick="y', ],
+                'site_url' => '',
+            ],
+        ];
+
+        $djebel_dir = dirname(__DIR__, 3);
+        $request_data_dir = DJEBEL_APP_TEST_DATA_DIR . '/request';
+        $report_cmd = [ PHP_BINARY, $request_data_dir . '/site_url_report.php', $djebel_dir, ];
+
+        $child_streams = [
+            1 => [ 'pipe', 'w', ],
+            2 => [ 'redirect', 1, ],
+        ];
+
+        foreach ($site_url_cases as $case_name => $site_url_case) {
+            // A private dir with no config in it, so a configured address never answers for the headers
+            $child_env = [
+                'DJEBEL_APP_CORE_RUN' => '0',
+                'DJEBEL_APP_PRIVATE_DIR' => $request_data_dir,
+            ];
+
+            $child_env = array_replace($child_env, $site_url_case['headers']);
+            $proc = proc_open($report_cmd, $child_streams, $pipes, null, $child_env);
+            $this->assertIsResource($proc, "$case_name: the child process started");
+
+            $site_url = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $exit_code = proc_close($proc);
+
+            $this->assertSame(0, $exit_code, "$case_name: the child process ended well");
+            $this->assertSame($site_url_case['site_url'], $site_url, $case_name);
+        }
+    }
+
+    /**
      * valueMatches() tests the request value against a SEPARATED list of accepted
      * values, trimming each candidate first — so ' live ' written with padding in the
      * list still matches a stored 'live'. The method had no coverage at all.

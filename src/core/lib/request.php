@@ -1700,18 +1700,27 @@ CLEAR_AND_REDIRECT_HTML;
 
         // Otherwise, build URL from hostname + protocol + port
         $hostname = '';
+        $hostname_header = '';
         $host_headers = [
             'HTTP_HOST',              // Standard HTTP host header (most reliable)
             'HTTP_X_FORWARDED_HOST',  // Proxy forwarded hostname (may include internal ports)
             'SERVER_NAME',            // Server hostname (fallback)
         ];
-        
+
         foreach ($host_headers as $header) {
             if (empty($_SERVER[$header])) {
                 continue;
             }
-            
+
+            // A host name or an IPv6 address in brackets, with or without a port. The visitor sends
+            // the value and it ends up in the page's links, so a quote or a slash is refused.
+            // Matches: example.com, app_dev:8443, [::1]:8080    Doesn't: x"onclick="y, example.com/x
+            if (!preg_match('#^(?:[\w\-\.]+|\[[a-f\d:\.]+\])(?::\d+)?$#Di', $_SERVER[$header])) {
+                continue;
+            }
+
             $hostname = $_SERVER[$header];
+            $hostname_header = $header;
             break;
         }
 
@@ -1787,7 +1796,13 @@ CLEAR_AND_REDIRECT_HTML;
             }
             
             $host_parts = explode(':', $_SERVER[$header]);
-            
+
+            // Any visitor can send the other header too, so it may add a port to the site's host but
+            // never name another host
+            if (($header != $hostname_header) && (strcasecmp($host_parts[0], $_SERVER[$hostname_header]) != 0)) {
+                continue;
+            }
+
             if (count($host_parts) === 2 && is_numeric($host_parts[1])) {
                 $hostname = $host_parts[0]; // Clean hostname without port
                 $detected_port = $host_parts[1];

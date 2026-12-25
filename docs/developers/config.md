@@ -436,7 +436,7 @@ Read through Options, so these live in `app.ini` under `[site]`.
 | Key | What it does |
 |---|---|
 | `site.site_title` | Site name. |
-| `site.site_url` | Canonical URL; overrides detection. |
+| `site.site_url` | Canonical URL; overrides detection. Set it when a proxy in front of the site sends a `Host` other than the public one: detection takes the host from `Host`, and `X-Forwarded-Host` may only add a port to it. |
 | `site.site_port` | Non-standard port. |
 | `site.front_page` | Which page serves `/`. |
 | `site.timezone` | Timezone for date handling. |
