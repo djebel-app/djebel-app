@@ -61,8 +61,16 @@ class Dj_App_File_Util {
             $seek_bytes = empty($params['seek_bytes']) ? 0 : (int) $params['seek_bytes'];
             $until = empty($params['until']) ? '' : (string) $params['until'];
 
-            if (!file_exists($file)) {
-                throw new Dj_App_File_Util_Exception("File not found", [ 'file' => $file ]);
+            // is_readable() answers for a missing file as well, for the price of the check it
+            // replaces, and fopen() warns on a file this user can't read.
+            if (!is_readable($file)) {
+                if (file_exists($file)) {
+                    $error_msg = "File can't be read";
+                } else {
+                    $error_msg = "File not found";
+                }
+
+                throw new Dj_App_File_Util_Exception($error_msg, [ 'file' => $file ]);
             }
 
             $fp = fopen($file, 'rb');

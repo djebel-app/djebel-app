@@ -113,6 +113,52 @@ class Dj_App_File_Util_Test extends TestCase {
     }
 
     /**
+     * Pins that a file this user can't read is an error with its own message and no PHP warning,
+     * since djebel never prints one, while a missing file keeps its own message.
+     */
+    public function testReadPartiallyReportsAnUnreadableFileWithoutAWarning()
+    {
+        $test_file = $this->test_dir . '/unreadable.txt';
+        $write_res = Dj_App_File_Util::write($test_file, 'not for this user');
+        $this->assertTrue($write_res->isSuccess(), 'Failed to write the unreadable fixture');
+
+        $chmod_res = chmod($test_file, 0000);
+        $this->assertTrue($chmod_res, 'Failed to make the fixture unreadable');
+
+        if (is_readable($test_file)) {
+            $restore_res = chmod($test_file, 0644);
+            $this->assertTrue($restore_res, 'Failed to make the fixture readable again');
+            $this->markTestSkipped('This user can read a file with no permissions, root for example');
+        }
+
+        try {
+            set_error_handler([$this, 'throwWarning']);
+            $res_obj = Dj_App_File_Util::readPartially($test_file);
+        } finally {
+            restore_error_handler();
+            $restore_res = chmod($test_file, 0644);
+        }
+
+        $this->assertTrue($restore_res, 'Failed to make the fixture readable again');
+        $this->assertTrue($res_obj->isError(), 'the read failed');
+        $this->assertEquals("File can't be read", $res_obj->msg, 'the reason says the file is there but not readable');
+
+        $missing_file = $this->test_dir . '/missing.txt';
+        $missing_res_obj = Dj_App_File_Util::readPartially($missing_file);
+
+        $this->assertEquals('File not found', $missing_res_obj->msg, 'a missing file keeps its own reason');
+    }
+
+    /**
+     * Turns a PHP warning into an exception the code under test doesn't catch, so a warning fails
+     * the test that raised it.
+     */
+    public function throwWarning($errno, $errstr)
+    {
+        throw new ErrorException($errstr, 0, $errno);
+    }
+
+    /**
      * The block size the until tests read with: a few bytes, so a small committed fixture spans
      * several blocks.
      * @param int $buff_size
