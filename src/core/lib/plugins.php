@@ -167,6 +167,10 @@ class Dj_App_Plugins {
             $plugins_root_dirs = glob($dir . '/*', GLOB_ONLYDIR);
             $plugin_files = [];
 
+            // The same dir for every plugin, so it is worked out once.
+            $plugins_dir = Dj_App_Plugins::getPluginsDir();
+            $rel_params = [ 'base_dir' => $plugins_dir, ];
+
             // The names get a pass of their own: the stamp that decides whether the cache may
             // answer needs every file before any header is used.
             foreach ($plugins_root_dirs as $plugin_dir) {
@@ -182,7 +186,7 @@ class Dj_App_Plugins {
                 $plugin_dir_name = basename($plugin_dir);
                 $dir_plugin_id = Dj_App_Plugins::formatId($plugin_dir_name);
                 $plugin_file = $plugin_dir . '/plugin.php';
-                $plugin_file_rel = Dj_App_Plugins::getRelFile($plugin_file);
+                $plugin_file_rel = Dj_App_Plugins::getRelFile($plugin_file, $rel_params);
 
                 $plugin_headers[] = [
                     'plugin_dir' => $plugin_dir,
@@ -612,15 +616,18 @@ class Dj_App_Plugins {
     }
 
     /**
-     * Dj_App_Plugins::getRelFile
+     * A file relative to a dir: the plugins dir, unless `base_dir` names another. A caller with
+     * many files passes the dir it worked out once, since working it out runs a filter.
+     * Dj_App_Plugins::getRelFile($file);
+     * Dj_App_Plugins::getRelFile($file, [ 'base_dir' => $plugins_dir, ]);
      * @param string $file
+     * @param array $params base_dir
      * @return string
      */
-    public static function getRelFile($file)
+    public static function getRelFile($file, $params = [])
     {
-        $plugins_dir = Dj_App_Plugins::getPluginsDir();
-        $rel_file = $file;
-        $rel_file = str_replace($plugins_dir, '', $rel_file);
+        $base_dir = empty($params['base_dir']) ? Dj_App_Plugins::getPluginsDir() : $params['base_dir'];
+        $rel_file = str_replace($base_dir, '', $file);
 
         return $rel_file;
     }

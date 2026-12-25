@@ -555,6 +555,37 @@ class Dj_App_Plugins_Test extends TestCase {
     }
 
     /**
+     * Pins that a file is made relative to the plugins dir when no dir is given and to the one
+     * given otherwise, and that getHeaders(), which works the dir out once for all its
+     * plugins, reports each file the way the one-file call does.
+     */
+    public function testGetRelFileStripsTheDirItIsGiven()
+    {
+        $plugins_dir = Dj_App_Plugins::getPluginsDir();
+        $default_rel = Dj_App_Plugins::getRelFile($plugins_dir . '/some-plugin/plugin.php');
+
+        $this->assertEquals('/some-plugin/plugin.php', $default_rel, 'the plugins dir comes off when no dir is given');
+
+        $rel_params = [ 'base_dir' => '/srv/site/extra', ];
+        $given_rel = Dj_App_Plugins::getRelFile('/srv/site/extra/other-plugin/plugin.php', $rel_params);
+
+        $this->assertEquals('/other-plugin/plugin.php', $given_rel, 'the given dir comes off');
+
+        $scan_dir = $this->createPluginsDir('dj_rel_plugins');
+        $plugin_file = $scan_dir . '/rel-plugin/plugin.php';
+        $this->writePluginFixture($plugin_file, "<?php\n/*\ndj_plugin_name: Rel Plugin\n*/\n");
+
+        $headers_params = [ 'dir' => $scan_dir, ];
+        $headers_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+        $one_file_rel = Dj_App_Plugins::getRelFile($plugin_file);
+
+        $this->assertEquals($one_file_rel, $headers_res_obj->plugins[0]['plugin_file_rel'], 'the listing reports the file as the one-file call does');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($scan_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
      * A fresh plugins dir, empty.
      * @param string $prefix
      * @return string
