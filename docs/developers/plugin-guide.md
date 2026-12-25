@@ -91,8 +91,8 @@ The official ones each live in their own GitHub organization:
 
 An owner-prefixed name never includes the word `plugin` or `theme`.
 
-Example — a download plugin named `dl`, owned by Orbisius: dir, `text_domain` and CSS
-prefix `orbisius-dl`, class `Orbisius_Dl`.
+Example: a download plugin named `dl`, owned by Orbisius, has the dir and CSS prefix
+`orbisius-dl` and the class `Orbisius_Dl`.
 
 ## Distribution — one plugin, one repo, many sites
 
@@ -460,10 +460,9 @@ special case for it.
 
 The sibling plugins' **dirs** already conform to Tier 1 (`djebel-utm`, `djebel-seo`,
 `djebel-markdown`, `djebel-external-links`, `djebel-static-content`,
-`djebel-simple-newsletter`), and so do their option keys. What's legacy is their **Tier 2**
-identifiers — `text_domain` and CSS still use the short `djebel-<name>` instead of
-`djebel-plugin-<name>`. Migrate those later — do **not** rename them as a side effect of other
-work.
+`djebel-simple-newsletter`), and so do their option keys. What's legacy is their **Tier 2** CSS,
+which still uses the short `djebel-<name>` instead of `djebel-plugin-<name>`. Migrate it later,
+and do **not** rename it as a side effect of other work.
 
 `djebel-contact` is the reference implementation of the current naming convention, except its option
 keys, which still read `plugins.djebel-plugin-contact.*` and move to `plugins.djebel-contact.*`

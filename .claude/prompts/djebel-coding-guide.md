@@ -1090,9 +1090,9 @@ where the thing already sits inside a plugins container; keep the full `djebel-p
 where the identifier floats loose in a global namespace.** Three tiers for a plugin `<name>`:
 
 ```
-Tier 1  Repo-context   djebel-<name>           dir, plugin_uri slug, data subdir, option keys
+Tier 1  Repo-context   djebel-<name>           dir, data subdir, option keys
                                                 e.g. djebel-contact, plugins.djebel-contact.to_email
-Tier 2  Global ns      djebel-plugin-<name>    text_domain, CSS/JS classes+ids, form fields,
+Tier 2  Global ns      djebel-plugin-<name>    CSS/JS classes+ids, form fields,
                                                 PHP class (Djebel_Plugin_<Name>)
                                                 e.g. djebel-plugin-contact
 Tier 3  Hooks          app.plugin.<name>.*     already under app.plugin. -> bare <name>
