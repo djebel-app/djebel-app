@@ -1239,6 +1239,94 @@ class Dj_App_Request_Test extends TestCase
     }
 
     /**
+     * Pins that a visitor's text arrives whole when it holds a "<" that can't open a tag. A message cut
+     * there reaches the site's owner as if it were complete.
+     */
+    public function testSanitizeDataKeepsALessThanSignInText()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        $texts = [
+            'I <3 you. My budget is <500 EUR, call me on 0888',
+            'Обичам <3 сайта ви, бюджет <500 лв. 🎉',
+            'a <= b <- c',
+            'x < 5 and y > 3',
+            'ends with <',
+            '<<3',
+            'Tom & Jerry > all',
+        ];
+
+        foreach ($texts as $text) {
+            $clean_text = $req_obj->sanitizeData($text);
+
+            $this->assertSame($text, $clean_text);
+        }
+
+        $nested_data = [ 'items' => [ 'I <3 you', ], ];
+        $clean_nested_data = $req_obj->sanitizeData($nested_data);
+
+        $this->assertSame($nested_data, $clean_nested_data);
+    }
+
+    /**
+     * Pins what still goes: a real tag, and every trick that could turn a kept "<" back into one.
+     */
+    public function testSanitizeDataTakesTagsOut()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+
+        $expected_texts = [
+            '<b>bold</b> <script>alert(1)</script>' => 'bold alert(1)',
+            'I <3 you <script>alert(1)</script>' => 'I <3 you alert(1)',
+            '<img src=x onerror=alert(1)>' => '',
+            '<<x>img src=x onerror=alert(1)>' => 'img src=x onerror=alert(1)>',
+            '<<<x>/script>' => '/script>',
+            '<!-- note -->text' => 'text',
+            "\x01script>alert(1)" => "\x01script>alert(1)",
+            "<3 \x01script>alert(1)" => '<3 script>alert(1)',
+            "<\x01script>alert(1)" => 'alert(1)',
+            "<\0script>alert(1)" => 'alert(1)',
+        ];
+
+        foreach ($expected_texts as $text => $expected_text) {
+            $clean_text = $req_obj->sanitizeData($text);
+
+            $this->assertSame($expected_text, $clean_text);
+        }
+    }
+
+    /**
+     * Pins that no text can open a tag once it is cleaned, by trying every one of up to 5 of the
+     * characters that decide it.
+     */
+    public function testSanitizeDataNeverLeavesAnOpenTag()
+    {
+        $req_obj = Dj_App_Request::getInstance();
+        $chars = [ '<', '>', 'a', '3', '/', '"', "\x01", ];
+        $max_len = 5;
+        $texts = [ '', ];
+        $open_tags = [];
+
+        for ($len = 1; $len <= $max_len; $len++) {
+            $longer_texts = [];
+
+            foreach ($texts as $text) {
+                foreach ($chars as $char) {
+                    $longer_texts[] = $text . $char;
+                }
+            }
+
+            $texts = $longer_texts;
+            $clean_texts = $req_obj->sanitizeData($texts);
+            $len_open_tags = preg_grep('#<[a-z/!?]#i', $clean_texts);
+            $open_tags = array_merge($open_tags, $len_open_tags);
+        }
+
+        $this->assertCount(16807, $texts);
+        $this->assertEmpty($open_tags);
+    }
+
+    /**
      * url() prepends the web path to a module path on a subdir mount.
      */
     public function testUrlPrependsWebPathForSubdir()

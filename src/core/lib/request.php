@@ -663,7 +663,8 @@ class Dj_App_Request {
     }
 
     /**
-     *
+     * Takes the HTML tags out of a request value, or out of every value in a list. A "<" that can't
+     * open a tag is text and stays: "I <3 you".
      * @param string|array $data
      * @return string|array
      * @throws Dj_App_Request_Exception
@@ -698,8 +699,19 @@ class Dj_App_Request {
                 if (strpos($data, '&amp;') !== false) {
                     $data = str_replace('&amp;', '&', $data);
                 }
-            } else {
+            } elseif (strpos($data, '<') !== false) {
+                // strip_tags() takes "<3" or "<500" for a tag and drops all the text after it. A browser
+                // opens a tag only when a letter, "/", "!" or "?" follows, so any other "<" waits as
+                // chr(1) and is put back. A typed chr(1) goes first, or it would come back as a "<".
+                $held_char = chr(1);
+                $data = str_replace($held_char, '', $data);
+                $data = preg_replace('#<(?![a-z/!?])#i', $held_char, $data);
                 $data = strip_tags($data, join('', array_keys($allowed_tags)));
+
+                // Once a tag is gone, a held "<" can stand right before a letter: "<<b>img" would come
+                // back as "<img". Those ones are dropped.
+                $data = preg_replace('#(?<!\x01)\x01++(?=[a-z/!?])#i', '', $data);
+                $data = str_replace($held_char, '<', $data);
             }
 
             $data = trim( $data );
