@@ -43,11 +43,8 @@ class Dj_App_File_Util {
      */
     static function readPartially($file, $params = []) {
         $res_obj = new Dj_App_Result();
-        $func_args = func_get_args();
 
         try {
-            Dj_App_Util::microtime( __METHOD__, $func_args );
-
             // A caller still passing a byte count would otherwise get the 2 KB default, and a file
             // it meant to read whole would come back cut without a word. Refused, it shows at once.
             if (!is_array($params)) {
@@ -159,8 +156,6 @@ class Dj_App_File_Util {
             if (!empty($fp)) {
                 fclose($fp);
             }
-
-            $res_obj->exec_time = Dj_App_Util::microtime( __METHOD__, $func_args );
         }
 
         return $res_obj;
