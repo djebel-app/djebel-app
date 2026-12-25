@@ -1950,27 +1950,19 @@ public function testGenerateContentUrl() {
 
 ### Plugin Headers
 
-All plugins must have standardized headers:
+A plugin's header carries only the fields it needs: the first four always, the rest only where they
+change something (`docs/developers/plugin-guide.md`, Plugin Header):
 
 ```php
 <?php
 /*
 dj_plugin_name: Plugin Name
-dj_plugin_uri: https://example.com/plugins/plugin-name
 dj_description: Brief description
 dj_version: 1.0.0
-dj_load_priority: 20
-dj_tags: tag1, tag2
-dj_stable_version: 1.0.0
-dj_min_php_ver: 7.4
-dj_min_dj_app_ver: 1.0.0
-dj_tested_with_dj_app_ver: 1.0.0
-dj_author_name: Author Name
-dj_company_name: Company Name
-dj_author_uri: https://example.com
-dj_text_domain: plugin-name
-dj_license: gpl2
-dj_requires: dependency-plugin
+dj_license: GPL-2.0-or-later
+dj_load_priority: 10
+dj_requires_php: 8.1
+dj_requires_plugin: plugin-one
 dj_requires_lib: lib-one, lib-two
 */
 ```

@@ -29,7 +29,7 @@ dj_lib_id: djebel-core-lib-csv
 dj_lib_name: Djebel Core CSV
 dj_version: 1.0.0
 dj_description: Assoc-row CSV reading and writing.
-dj_min_php_ver: 7.4
+dj_requires_php: 7.4
 */
 ```
 

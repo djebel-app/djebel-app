@@ -423,11 +423,11 @@ class Dj_App_Plugins {
                 }
 
                 // if the plugin requires a higher version of the php skip it.
-                if (!empty($meta_info['dj_min_php_ver']) && version_compare(PHP_VERSION, $meta_info['dj_min_php_ver'], '<')) {
+                if (!empty($meta_info['dj_requires_php']) && version_compare(PHP_VERSION, $meta_info['dj_requires_php'], '<')) {
                     $skipped_plugins[] = [
                         'plugin_id' => $plugin_id,
                         'plugin_file' => $plugin_file_rel,
-                        'reason' => "PHP version is too low. Required: {$meta_info['dj_min_php_ver']}",
+                        'reason' => "PHP version is too low. Required: {$meta_info['dj_requires_php']}",
                     ];
 
                     continue;

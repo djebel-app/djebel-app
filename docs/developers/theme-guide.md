@@ -79,7 +79,7 @@ dj_description: Clean, minimal blog theme. Large serif fonts, centered layout wi
 dj_version: 1.0.0
 dj_tags: minimal, clean, blog, serif, sidebar
 dj_stable_version: 1.0.0
-dj_min_php_ver: 7.4
+dj_requires_php: 7.4
 dj_min_dj_app_ver: 1.0.0
 dj_tested_with_dj_app_ver: 1.0.0
 dj_author_name: Svetoslav Marinov (Slavi)

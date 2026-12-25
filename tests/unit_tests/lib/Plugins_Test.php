@@ -497,7 +497,7 @@ class Dj_App_Plugins_Test extends TestCase {
         $plugin_sources = [
             'aaa-off' => "<?php\n/*\ndj_plugin_name: Off By Folder\n*/\n",
             'bbb-header-id' => "<?php\n/*\ndj_plugin_name: Off By Header Id\ndj_plugin_id: renamed-id\n*/\n",
-            'ccc-newer-php' => "<?php\n/*\ndj_plugin_name: Newer PHP\ndj_min_php_ver: 99.0\n*/\n",
+            'ccc-newer-php' => "<?php\n/*\ndj_plugin_name: Newer PHP\ndj_requires_php: 99.0\n*/\n",
             'ddd-missing-lib' => "<?php\n/*\ndj_plugin_name: Missing Lib\ndj_requires_lib: djebel-absent-lib\n*/\n",
             'eee-no-header' => "<?php\n",
             'ggg-late' => "<?php\n/*\ndj_plugin_name: Late\ndj_load_priority: 90\ndj_tags: [one, two]\n*/\n",

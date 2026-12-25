@@ -38,7 +38,6 @@ container already says "plugin" — repeating it is redundant.
 | What | Form | Example |
 |------|------|---------|
 | repo / directory | `djebel-<name>` | `djebel-contact` |
-| `dj_plugin_uri` slug | `https://djebel.com/plugins/djebel-<name>` | `…/djebel-contact` |
 | data subdir | `getCorePrivateDataDir(['plugin' => 'djebel-<name>'])` | `…/plugins/djebel-contact` |
 | option keys | `plugins.djebel-<name>.<key>` | `plugins.djebel-contact.to_email` |
 
@@ -49,7 +48,6 @@ browser. They carry the **fully-described** prefix so two plugins can never coll
 
 | What | Form | Example |
 |------|------|---------|
-| `dj_text_domain` | `djebel-plugin-<name>` | `djebel-plugin-contact` |
 | CSS / JS classes & ids | `djebel-plugin-<name>-<descriptor>` | `djebel-plugin-contact-email-input` |
 | form field names | `djebel_plugin_<name>_<field>` | `djebel_plugin_contact_email` |
 | PHP class | `Djebel_Plugin_<Name>` | `Djebel_Plugin_Contact` |
@@ -165,27 +163,16 @@ not.
 
 ## Plugin Header
 
-The main file is `plugin.php` and opens with a header comment block. Note `dj_plugin_uri` is the
-repo-context (Tier 1) form, `dj_text_domain` the global (Tier 2) form:
+The main file is `plugin.php` and opens with a header comment block. A plugin carries only the
+fields it needs:
 
 ```php
 <?php
 /*
 dj_plugin_name: Djebel Contact
-dj_plugin_uri: https://djebel.com/plugins/djebel-contact
 dj_description: Contact form plugin
 dj_version: 1.0.0
-dj_load_priority: 20
-dj_tags: contact, contact form
-dj_stable_version: 1.0.0
-dj_min_php_ver: 7.4
-dj_min_dj_app_ver: 1.0.0
-dj_tested_with_dj_app_ver: 1.0.0
-dj_author_name: Svetoslav Marinov (Slavi)
-dj_company_name: Orbisius
-dj_author_uri: https://orbisius.com
-dj_text_domain: djebel-plugin-contact
-dj_license: gpl2
+dj_license: GPL-2.0-or-later
 dj_requires_lib: djebel-core-lib-mailer
 */
 ```
@@ -193,14 +180,25 @@ dj_requires_lib: djebel-core-lib-mailer
 Every field starts with `dj_`, which tells a reader that the field is djebel's. Its name is the same
 in the header and in the code. Djebel ignores a field without the prefix, `version` for example.
 
-Djebel acts on three of these fields; the others describe the plugin:
+Every plugin has these four:
 
-- `dj_load_priority`: a lower number loads first.
-- `dj_min_php_ver`: a plain version, `7.4`, meaning that one or newer. On an older PHP the plugin is
-  skipped. A range such as `^7.4` or `>=7.4` is not understood, and the check then stops nothing.
+- `dj_plugin_name`: the name people see; it also marks the file as a plugin.
+- `dj_description`: one line on what the plugin does.
+- `dj_version`: the release tool names the zip after it, and a bundle lists it.
+- `dj_license`: `GPL-2.0-or-later`.
+
+The others go in only where they change something:
+
+- `dj_load_priority`: a lower number loads first; a plugin without it loads at 50.
+- `dj_requires_php`: a plain version, `8.1`, meaning that one or newer. On an older PHP the plugin is
+  skipped. A range such as `^8.1` or `>=8.1` is not understood, and the check then stops nothing.
+  The version djebel itself needs, 7.4, changes nothing.
 - `dj_requires_lib`: the ids of the libs the plugin can't work without, separated by commas. When one
   is missing from the site's lib dir, the plugin is skipped and the log names the lib. A lib the
   plugin can do without stays off the list.
+- `dj_requires_plugin`: the ids of the plugins it can't work without, separated by commas. Djebel
+  does not check them yet.
+- `dj_plugin_id`: the plugin's id, when it isn't the folder's name.
 
 `dj_requires_lib` only checks that the libs are there. The plugin still loads each one where it needs
 it, with `Dj_App_Lib::loadLib('<lib_id>')`, so a request that never uses a lib doesn't pay for it.

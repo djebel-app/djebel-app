@@ -1379,8 +1379,8 @@ META;
             $this->assertEquals($expected_type, $res_obj->meta_info['type'], $meta_text);
         }
 
-        $res_obj = Dj_App_Util::extractMetaInfo('dj_min_php_ver: 7.4');
-        $this->assertEquals('7.4', $res_obj->dj_min_php_ver, 'a field keeps its dj_ name');
+        $res_obj = Dj_App_Util::extractMetaInfo('dj_requires_php: 7.4');
+        $this->assertEquals('7.4', $res_obj->dj_requires_php, 'a field keeps its dj_ name');
     }
 
     /**
