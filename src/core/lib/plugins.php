@@ -7,6 +7,9 @@ class Dj_App_Plugins {
     const ENV_LOAD_IF_URL_PREFIX = 'DJEBEL_APP_PLUGINS_';
     const ENV_LOAD_IF_URL_SUFFIX = '_LOAD_IF_URL';
 
+    // The requires fields a plugin header may carry.
+    const REQUIRES_FIELDS = [ 'dj_requires_lib', 'dj_requires_php', 'dj_requires_plugin', ];
+
     /**
      * Lists the plugins this request leaves off, each with its reason: `active = 0`, or a
      * `load_if_url` the request path does not match. It reads the [plugins] settings once, and
@@ -260,6 +263,20 @@ class Dj_App_Plugins {
                         $parsed_header['header_error'] = $extr_res_obj->msg;
                     } else {
                         $parsed_header['meta_info'] = $extr_res_obj->meta_info;
+                        $fields_res_obj = Dj_App_Plugins::checkRequiresFields($extr_res_obj->meta_info);
+
+                        // Logged here, where the header is read, so once per change of the file
+                        // and not on every request the cache answers.
+                        if ($fields_res_obj->isError()) {
+                            $parsed_header['header_error'] = $fields_res_obj->msg;
+
+                            $log_data = [
+                                'plugin_file' => $plugin_file,
+                                'reason' => $fields_res_obj->msg,
+                            ];
+
+                            Dj_App_Log::warn($log_data, __METHOD__);
+                        }
                     }
 
                     $parsed_headers[$plugin_file] = $parsed_header;
@@ -312,6 +329,61 @@ class Dj_App_Plugins {
             $res_obj->from_cache = $from_cache;
             $res_obj->cache_error = $cache_error;
         }
+
+        return $res_obj;
+    }
+
+    /**
+     * Checks a plugin header's fields for one that looks like a requires field but isn't one,
+     * such as dj_require_lib or dj_requries_php. Nothing reads such a field, so it would let the
+     * plugin load as if it required nothing.
+     * Dj_App_Plugins::checkRequiresFields($meta_info);
+     * @param array $meta_info the header's fields, as extractMetaInfo() gives them
+     * @return Dj_App_Result an error naming the field in `field` and the requires field it is
+     *                       closest to in `closest_field`; a success when no field is near one
+     */
+    public static function checkRequiresFields($meta_info = [])
+    {
+        $res_obj = new Dj_App_Result();
+
+        foreach ($meta_info as $field => $field_value) {
+            // A field without djebel's dj_ prefix is ignored, like every such field.
+            if ((strpos($field, 'dj_') !== 0) || in_array($field, Dj_App_Plugins::REQUIRES_FIELDS)) {
+                continue;
+            }
+
+            $closest_field = '';
+            $closest_distance = PHP_INT_MAX;
+
+            foreach (Dj_App_Plugins::REQUIRES_FIELDS as $requires_field) {
+                $distance = levenshtein($field, $requires_field);
+
+                if ($distance < $closest_distance) {
+                    $closest_distance = $distance;
+                    $closest_field = $requires_field;
+                }
+            }
+
+            // Two edits catch a dropped, an added or two swapped letters (dj_requries_php), and a
+            // dj_require name farther off is a requires field djebel doesn't know yet.
+            if (($closest_distance > 2) && (strpos($field, 'dj_require') !== 0)) {
+                continue;
+            }
+
+            $res_obj->field = $field;
+            $res_obj->closest_field = $closest_field;
+
+            if ($closest_distance <= 2) {
+                $res_obj->msg("Unknown field {$field}. Did you mean {$closest_field}?");
+            } else {
+                $requires_fields_str = implode(', ', Dj_App_Plugins::REQUIRES_FIELDS);
+                $res_obj->msg("Unknown field {$field}. The requires fields are {$requires_fields_str}.");
+            }
+
+            return $res_obj;
+        }
+
+        $res_obj->status(true);
 
         return $res_obj;
     }

@@ -200,6 +200,12 @@ The others go in only where they change something:
   does not check them yet.
 - `dj_plugin_id`: the plugin's id, when it isn't the folder's name.
 
+A misspelled requires field is never read as no requirement at all. A field one or two letters off
+one of the three, `dj_require_lib` or `dj_requries_php` for example, or a `dj_require` name djebel
+doesn't know, skips the plugin, and the reason names the field and the one it is closest to:
+"Unknown field dj_require_lib. Did you mean dj_requires_lib?". The log gets the same line when
+djebel reads the header. A system plugin, which may have no header, still loads.
+
 `dj_requires_lib` only checks that the libs are there. The plugin still loads each one where it needs
 it, with `Dj_App_Lib::loadLib('<lib_id>')`, so a request that never uses a lib doesn't pay for it.
 The call works even when the site left `load_lib_loader` off.

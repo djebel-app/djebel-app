@@ -586,6 +586,116 @@ class Dj_App_Plugins_Test extends TestCase {
     }
 
     /**
+     * Pins which fields count as a misspelled requires field: one or two letters off a requires
+     * name, or another dj_require name; and that every field djebel reads, and a field without the
+     * dj_ prefix, pass, so no plugin spelled right is refused.
+     */
+    public function testCheckRequiresFieldsFindsAFieldThatLooksLikeOne()
+    {
+        $known_fields = [
+            'type' => 'plugin',
+            'dj_plugin_name' => 'Known Fields',
+            'dj_description' => 'Every field djebel reads',
+            'dj_version' => '1.0.0',
+            'dj_license' => 'GPL-2.0-or-later',
+            'dj_load_priority' => '10',
+            'dj_plugin_id' => 'known-fields',
+            'dj_requires_lib' => 'lib-one',
+            'dj_requires_php' => '7.4',
+            'dj_requires_plugin' => 'plugin-one',
+            'require_lib' => "not djebel's",
+        ];
+
+        $known_res_obj = Dj_App_Plugins::checkRequiresFields($known_fields);
+
+        $this->assertTrue($known_res_obj->isSuccess(), 'the fields djebel reads, and one without dj_, pass');
+
+        $misspelled_cases = [
+            'dj_require_lib' => 'Unknown field dj_require_lib. Did you mean dj_requires_lib?',
+            'dj_requries_php' => 'Unknown field dj_requries_php. Did you mean dj_requires_php?',
+            'dj_requires_plugins' => 'Unknown field dj_requires_plugins. Did you mean dj_requires_plugin?',
+            'dj_requires_djebel' => 'Unknown field dj_requires_djebel. The requires fields are dj_requires_lib, dj_requires_php, dj_requires_plugin.',
+        ];
+
+        foreach ($misspelled_cases as $misspelled_field => $expected_msg) {
+            $header_fields = $known_fields;
+            $header_fields[$misspelled_field] = 'some-value';
+
+            $fields_res_obj = Dj_App_Plugins::checkRequiresFields($header_fields);
+
+            $this->assertTrue($fields_res_obj->isError(), "$misspelled_field is refused");
+            $this->assertEquals($misspelled_field, $fields_res_obj->field, "the error names $misspelled_field");
+            $this->assertEquals($expected_msg, $fields_res_obj->msg, "the reason for $misspelled_field");
+        }
+    }
+
+    /**
+     * Pins that a plugin whose header misspells a requires field is refused with the reason in
+     * the header list and by the loader, that the reason is logged when the header is read, and
+     * that a plugin spelled right beside it still loads. A fresh dir keeps the header from being
+     * answered by the cache.
+     */
+    public function testGetHeadersRefusesAMisspelledRequiresField()
+    {
+        $plugins_dir = $this->createPluginsDir('dj_requires_plugins');
+        $misspelled_src = "<?php\n/*\ndj_plugin_name: Misspelled\ndj_require_lib: djebel-absent-lib\n*/\n";
+        $this->writePluginFixture($plugins_dir . '/aaa-misspelled/plugin.php', $misspelled_src);
+
+        $spelled_file = $plugins_dir . '/bbb-spelled-right/plugin.php';
+        $spelled_src = "<?php\n/*\ndj_plugin_name: Spelled Right\ndj_requires_plugin: djebel-markdown\n*/\n";
+        $this->writePluginFixture($spelled_file, $spelled_src);
+
+        $headers_params = [ 'dir' => $plugins_dir, ];
+        $expected_reason = 'Unknown field dj_require_lib. Did you mean dj_requires_lib?';
+        $log_file = '';
+
+        // Only the window where the log destination is redirected, so an assertion that fails
+        // cannot leak the redirect into whatever test runs next.
+        try {
+            $backup_log_file = Dj_App_Log::file();
+            $log_file = Dj_App_File_Util::generateTempFile();
+            $set_log_file = Dj_App_Log::file($log_file);
+            $headers_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+            $read_res = Dj_App_File_Util::read($log_file);
+        } finally {
+            $restored_log_file = Dj_App_Log::file($backup_log_file);
+            $delete_res = Dj_App_File_Util::delete($log_file);
+        }
+
+        $this->assertSame($log_file, $set_log_file, 'the log wrote to the fixture, not the real log');
+        $this->assertSame($backup_log_file, $restored_log_file, 'the log destination was restored');
+        $this->assertFalse($delete_res->isError(), 'the log fixture was removed');
+
+        $this->assertTrue($read_res->isSuccess(), 'the log fixture was read');
+        $this->assertStringContainsString($expected_reason, $read_res->output, 'the refusal was logged');
+
+        $plugin_headers = [];
+
+        foreach ($headers_res_obj->plugins as $plugin_header) {
+            $plugin_headers[$plugin_header['dir_plugin_id']] = $plugin_header;
+        }
+
+        $this->assertEquals($expected_reason, $plugin_headers['aaa-misspelled']['header_error'], 'the misspelled field refuses its plugin');
+        $this->assertEmpty($plugin_headers['bbb-spelled-right']['header_error'], 'a field spelled right passes');
+
+        $load_res_obj = Dj_App_Plugins::loadPlugins($headers_params);
+        $skipped_reasons = [];
+
+        foreach ($load_res_obj->skipped_plugins as $skipped_plugin) {
+            $skipped_reasons[$skipped_plugin['plugin_id']] = $skipped_plugin['reason'];
+        }
+
+        $this->assertEquals($expected_reason, $skipped_reasons['aaa-misspelled'], 'the loader skips it with the reason');
+
+        $loaded_files = array_keys($load_res_obj->plugins);
+
+        $this->assertSame([ $spelled_file, ], $loaded_files, 'the plugin spelled right loads');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($plugins_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
      * A fresh plugins dir, empty.
      * @param string $prefix
      * @return string
