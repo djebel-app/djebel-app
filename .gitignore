@@ -2,6 +2,7 @@
 ./build
 .env*
 /.htaccess
+/.ht_djebel/
 /.idea
 *.log
 *.log.*

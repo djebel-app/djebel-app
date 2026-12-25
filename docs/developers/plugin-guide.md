@@ -206,6 +206,12 @@ Djebel acts on three of these fields; the others describe the plugin:
 it, with `Dj_App_Lib::loadLib('<lib_id>')`, so a request that never uses a lib doesn't pay for it.
 The call works even when the site left `load_lib_loader` off.
 
+Djebel keeps what it read from the headers in its cache and reads a header again when its
+`plugin.php` changes time or size, so an edit shows on the next request. An edit that keeps the
+file's size and lands in the same second as the one before shows once the entry expires, after 4
+hours. Code that needs the headers without running any plugin, a tool listing a site's plugins for
+example, calls `Dj_App_Plugins::getHeaders()`, which answers from the same cache.
+
 ## Bootstrapping
 
 Grab the singleton and hook `app.core.init`. Use a named-method callable — never a closure:

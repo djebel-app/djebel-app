@@ -317,10 +317,32 @@ class Dj_App_Bootstrap_Test extends TestCase {
     {
         $data_dir = DJEBEL_APP_TEST_DATA_DIR . '/headless';
 
+        // A boot writes under its private dir, the plugin headers' cache among it, so each boot
+        // gets a copy of the committed one and the committed tree stays as it is.
+        $fixture_private_dir = $data_dir . '/private';
+        $private_dir_opts = [
+            'prefix' => 'dj_headless_private',
+            'ext' => '',
+        ];
+
+        $private_dir = Dj_App_File_Util::generateTempFile($private_dir_opts);
+        $list_filters = [ 'recursive' => 1, 'files_only' => 1, ];
+        $list_res_obj = Dj_App_File_Util::listFiles($fixture_private_dir, $list_filters);
+        $this->assertTrue($list_res_obj->isSuccess(), 'the private fixture was listed');
+
+        foreach ($list_res_obj->files as $rel_file => $fixture_file) {
+            $read_res = Dj_App_File_Util::read($fixture_file);
+            $this->assertTrue($read_res->isSuccess(), "Failed to read the fixture: {$fixture_file}");
+
+            $copy_file = $private_dir . '/' . $rel_file;
+            $write_res = Dj_App_File_Util::write($copy_file, $read_res->output);
+            $this->assertTrue($write_res->isSuccess(), "Failed to copy the fixture: {$copy_file}");
+        }
+
         // The error log stays off so a crashing fixture writes nothing into the committed tree.
         $child_env = [
             'DJEBEL_APP_CONTENT_DIR' => $data_dir . '/content',
-            'DJEBEL_APP_PRIVATE_DIR' => $data_dir . '/private',
+            'DJEBEL_APP_PRIVATE_DIR' => $private_dir,
             'DJEBEL_APP_ERROR_LOGGING' => '0',
             'DJEBEL_APP_PLUGINS_URL_FIXTURE_LOAD_IF_URL' => '/nowhere',
             'DJEBEL_APP_PLUGINS_DASHED_FIXTURE_LOAD_IF_URL' => '/nowhere',
@@ -343,6 +365,10 @@ class Dj_App_Bootstrap_Test extends TestCase {
         fclose($pipes[1]);
         fclose($pipes[2]);
         $exit_code = proc_close($proc);
+
+        $rmdir_res = Dj_App_File_Util::rmdir($private_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the private dir copy was removed');
+
         $marker_pos = strrpos($child_output, self::REPORT_MARKER);
 
         // A boot that ended in an error never reaches the report: all it printed is the output.

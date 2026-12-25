@@ -134,6 +134,185 @@ class Dj_App_Plugins {
     }
 
     /**
+     * Lists the plugins in a folder with their headers, one entry per plugin folder, in glob()'s
+     * order. Only the headers are read, so no plugin code runs. What reading the files gave is
+     * kept in the cache, stamped with the time and size of every plugin.php and of the code that
+     * reads them, so an edited, added or removed plugin is read again on the next call. An edit
+     * that keeps a file's size and lands in the same second as the one before is seen once the
+     * entry expires.
+     * Dj_App_Plugins::getHeaders();
+     * @param array $params `dir`, the plugins folder; the rest is the context the app.plugin.dir
+     *                      filter gets, as loadPlugins() passes it
+     * @return Dj_App_Result `plugins`: one entry per plugin folder, with plugin_dir, plugin_file,
+     *                       plugin_file_rel, dir_plugin_id (from the folder's name), plugin_id (the
+     *                       header's dj_plugin_id when it has one, else dir_plugin_id), meta_info,
+     *                       file_error (no plugin.php, or it couldn't be read) and header_error (no
+     *                       header in it); `from_cache`: whether the headers came from the cache;
+     *                       `cache_error`: why the cache could not be read or written, when it failed
+     */
+    public static function getHeaders($params = [])
+    {
+        $res_obj = new Dj_App_Result();
+        $dir = empty($params['dir']) ? Dj_App_Plugins::getPluginsDir() : $params['dir'];
+        $plugin_headers = [];
+        $from_cache = false;
+        $cache_error = '';
+
+        try {
+            if (!is_dir($dir)) {
+                throw new Dj_App_Exception("Plugin folder doesn't exist or is not readable", [ "dir" => $dir, ]);
+            }
+
+            // plugins must be in folders.
+            $plugins_root_dirs = glob($dir . '/*', GLOB_ONLYDIR);
+            $plugin_files = [];
+
+            // The names get a pass of their own: the stamp that decides whether the cache may
+            // answer needs every file before any header is used.
+            foreach ($plugins_root_dirs as $plugin_dir) {
+                // Fresh per plugin, but starting from what the CALLER passed: the flags that
+                // decide how a plugin is treated (is_system, active_plugins) ride in there, and
+                // an empty start silently dropped every one of them.
+                $ctx = empty($params) ? [] : $params;
+                $ctx['plugin_dir'] = $plugin_dir;
+                $plugin_dir = Dj_App_Hooks::applyFilter( 'app.plugin.dir', $plugin_dir, $ctx );
+
+                // the plugin must be named exactly plugin.php file no need to check for other stuff.
+                // for now the plugin is determined by the folder name.
+                $plugin_dir_name = basename($plugin_dir);
+                $dir_plugin_id = Dj_App_Plugins::formatId($plugin_dir_name);
+                $plugin_file = $plugin_dir . '/plugin.php';
+                $plugin_file_rel = Dj_App_Plugins::getRelFile($plugin_file);
+
+                $plugin_headers[] = [
+                    'plugin_dir' => $plugin_dir,
+                    'plugin_file' => $plugin_file,
+                    'plugin_file_rel' => $plugin_file_rel,
+                    'dir_plugin_id' => $dir_plugin_id,
+                    'plugin_id' => $dir_plugin_id,
+                    'meta_info' => [],
+                    'file_error' => '',
+                    'header_error' => '',
+                ];
+
+                $plugin_files[] = $plugin_file;
+            }
+
+            // This file and the parser's are in the stamp too, so a djebel update that reads
+            // headers another way doesn't go on answering with what the old code parsed.
+            $stamp_files = $plugin_files;
+            $stamp_files[] = __FILE__;
+            $stamp_files[] = __DIR__ . '/util.php';
+            $stamp = Dj_App_File_Util::generateFilesStamp($stamp_files);
+
+            $dir_hash = Dj_App_Util::generateHash($dir);
+            $cache_key = 'plugin_headers_' . $dir_hash;
+            $cache_params = [ 'stamp' => $stamp, ];
+            $parsed_headers = [];
+
+            // A cache that can't be read costs only the reading of the headers: a bad
+            // cache_method setting throws there, and must not keep every plugin from loading.
+            try {
+                $parsed_headers = Dj_App_Cache::get($cache_key, $cache_params);
+            } catch (Dj_App_Exception $e) {
+                $cache_error = $e->getMessage();
+            }
+
+            if (!empty($parsed_headers) && is_array($parsed_headers)) {
+                $from_cache = true;
+            } else {
+                $parsed_headers = [];
+                $is_cacheable = true;
+
+                foreach ($plugin_files as $plugin_file) {
+                    $parsed_header = [
+                        'meta_info' => [],
+                        'file_error' => '',
+                        'header_error' => '',
+                    ];
+
+                    if (!file_exists($plugin_file)) {
+                        $parsed_header['file_error'] = 'main plugin file not found';
+                        $parsed_headers[$plugin_file] = $parsed_header;
+
+                        continue;
+                    }
+
+                    $read_res_obj = Dj_App_File_Util::readPartially($plugin_file);
+
+                    // A failed read can be a moment's, a writer holding its lock, so such an
+                    // answer is not kept: the next call reads the file again.
+                    if ($read_res_obj->isError()) {
+                        $parsed_header['file_error'] = $read_res_obj->msg;
+                        $parsed_headers[$plugin_file] = $parsed_header;
+                        $is_cacheable = false;
+
+                        continue;
+                    }
+
+                    $extr_res_obj = Dj_App_Util::extractMetaInfo($read_res_obj->output);
+
+                    if ($extr_res_obj->isError()) {
+                        $parsed_header['header_error'] = $extr_res_obj->msg;
+                    } else {
+                        $parsed_header['meta_info'] = $extr_res_obj->meta_info;
+                    }
+
+                    $parsed_headers[$plugin_file] = $parsed_header;
+                }
+
+                if ($is_cacheable && !empty($parsed_headers)) {
+                    try {
+                        $set_res_obj = Dj_App_Cache::set($cache_key, $parsed_headers, $cache_params);
+
+                        if ($set_res_obj->isError()) {
+                            $cache_error = $set_res_obj->msg;
+                        }
+                    } catch (Dj_App_Exception $e) {
+                        $cache_error = $e->getMessage();
+                    }
+                }
+            }
+
+            foreach ($plugin_headers as $header_idx => $plugin_header) {
+                $plugin_file = $plugin_header['plugin_file'];
+
+                // Kept under a stamp of these very file names, so every file has its entry; one
+                // that hasn't is refused rather than loaded with no header checked.
+                if (empty($parsed_headers[$plugin_file])) {
+                    $plugin_header['file_error'] = 'header not read';
+                    $plugin_headers[$header_idx] = $plugin_header;
+
+                    continue;
+                }
+
+                $parsed_header = $parsed_headers[$plugin_file];
+                $meta_info = $parsed_header['meta_info'];
+
+                $plugin_header['meta_info'] = $meta_info;
+                $plugin_header['file_error'] = $parsed_header['file_error'];
+                $plugin_header['header_error'] = $parsed_header['header_error'];
+
+                if (!empty($meta_info['dj_plugin_id'])) {
+                    $plugin_header['plugin_id'] = Dj_App_Plugins::formatId($meta_info['dj_plugin_id']);
+                }
+
+                $plugin_headers[$header_idx] = $plugin_header;
+            }
+
+            $res_obj->status(true);
+        } catch (Dj_App_Exception $e) {
+            $res_obj->populate($e);
+        } finally {
+            $res_obj->plugins = $plugin_headers;
+            $res_obj->from_cache = $from_cache;
+            $res_obj->cache_error = $cache_error;
+        }
+
+        return $res_obj;
+    }
+
+    /**
      * Loads regular or system plugins from a folder.
      * Dj_App_Plugins::loadPlugins();
      * @param array $params Associative array with 'dir' and optional context params; `is_headless`
@@ -164,32 +343,24 @@ class Dj_App_Plugins {
         $switched_off_plugins = empty($params['switched_off_plugins']) ? [] : $params['switched_off_plugins'];
 
         try {
-            if (!is_dir($dir)) {
-                throw new Dj_App_Exception("Plugin folder doesn't exist or is not readable", [ "dir" => $dir, ]);
+            $headers_params = $params;
+            $headers_params['dir'] = $dir;
+            $headers_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+            if ($headers_res_obj->isError()) {
+                throw new Dj_App_Exception($headers_res_obj->msg, [ "dir" => $dir, ]);
             }
 
-            // plugins must be in folders.
-            $plugins_root_dirs = glob($dir . '/*', GLOB_ONLYDIR);
+            // The headers may come from the cache; whether this request loads each plugin is
+            // decided here, every time, since it hangs on the request and the site's settings.
+            foreach ($headers_res_obj->plugins as $plugin_header) {
+                $plugin_id = $plugin_header['dir_plugin_id'];
+                $plugin_file = $plugin_header['plugin_file'];
+                $plugin_file_rel = $plugin_header['plugin_file_rel'];
+                $meta_info = $plugin_header['meta_info'];
 
-            foreach ($plugins_root_dirs as $plugin_dir) {
-                // Fresh per plugin, but starting from what the CALLER passed: the flags that
-                // decide how a plugin is treated (is_system, active_plugins) ride in there, and
-                // an empty start silently dropped every one of them.
-                $ctx = empty($params) ? [] : $params;
-                $ctx['plugin_dir'] = $plugin_dir;
-                $plugin_dir = Dj_App_Hooks::applyFilter( 'app.plugin.dir', $plugin_dir, $ctx );
-
-                // the plugin must be named exactly plugin.php file no need to check for other stuff.
-                // for now the plugin is determined by the folder name.
-                $plugin_dir_name = basename($plugin_dir);
-                $plugin_id = Dj_App_Plugins::formatId($plugin_dir_name);
-                $ctx['plugin_id'] = $plugin_id;
-
-                $plugin_file = $plugin_dir . '/plugin.php';
-                $plugin_file_rel = Dj_App_Plugins::getRelFile($plugin_file);
-
-                // Checked before the file is read, so a plugin left off costs no read. The list is
-                // keyed by options key, an id's dashes as underscores.
+                // Checked first, by the folder's id. The list is keyed by options key, an id's
+                // dashes as underscores.
                 if (!empty($switched_off_plugins)) {
                     $options_key = str_replace('-', '_', $plugin_id);
 
@@ -204,47 +375,32 @@ class Dj_App_Plugins {
                     }
                 }
 
-                if (!file_exists($plugin_file)) {
+                // No main file, or one that couldn't be read
+                if (!empty($plugin_header['file_error'])) {
                     // @todo log error
                     $skipped_plugins[] = [
                         'plugin_id' => $plugin_id,
                         'plugin_file' => $plugin_file_rel,
-                        'reason' => 'main plugin file not found',
+                        'reason' => $plugin_header['file_error'],
                     ];
 
                     continue;
                 }
-
-                $partial_plugin_header_res_obj = Dj_App_File_Util::readPartially($plugin_file);
-
-                if ($partial_plugin_header_res_obj->isError()) {
-                    // @todo log error
-                    $skipped_plugins[] = [
-                        'plugin_id' => $plugin_id,
-                        'plugin_file' => $plugin_file_rel,
-                        'reason' => $partial_plugin_header_res_obj->msg,
-                    ];
-
-                    continue;
-                }
-
-                $buff = $partial_plugin_header_res_obj->output;
-                $extr_res_obj = Dj_App_Util::extractMetaInfo($buff);
 
                 // missing meta info in a system plugin file is not an error.
-                if (empty($ctx['is_system']) && $extr_res_obj->isError()) {
+                if (empty($ctx['is_system']) && !empty($plugin_header['header_error'])) {
                     // @todo log error
                     $skipped_plugins[] = [
                         'plugin_id' => $plugin_id,
                         'plugin_file' => $plugin_file_rel,
-                        'reason' => $extr_res_obj->msg,
+                        'reason' => $plugin_header['header_error'],
                     ];
 
                     continue;
                 }
 
-                if (!empty($extr_res_obj->dj_plugin_id)) {
-                    $plugin_id = Dj_App_Plugins::formatId($extr_res_obj->dj_plugin_id);
+                if (!empty($meta_info['dj_plugin_id'])) {
+                    $plugin_id = $plugin_header['plugin_id'];
 
                     // The id the header names can be left off too.
                     if (!empty($switched_off_plugins)) {
@@ -263,11 +419,11 @@ class Dj_App_Plugins {
                 }
 
                 // if the plugin requires a higher version of the php skip it.
-                if (!empty($extr_res_obj->dj_min_php_ver) && version_compare(PHP_VERSION, $extr_res_obj->dj_min_php_ver, '<')) {
+                if (!empty($meta_info['dj_min_php_ver']) && version_compare(PHP_VERSION, $meta_info['dj_min_php_ver'], '<')) {
                     $skipped_plugins[] = [
                         'plugin_id' => $plugin_id,
                         'plugin_file' => $plugin_file_rel,
-                        'reason' => "PHP version is too low. Required: {$extr_res_obj->dj_min_php_ver}",
+                        'reason' => "PHP version is too low. Required: {$meta_info['dj_min_php_ver']}",
                     ];
 
                     continue;
@@ -287,7 +443,7 @@ class Dj_App_Plugins {
 
                 // A dry run: the plugin loads its libs itself, when it needs them, so a request that
                 // never uses one doesn't pay for it.
-                if (!empty($extr_res_obj->dj_requires_lib)) {
+                if (!empty($meta_info['dj_requires_lib'])) {
                     // The site may have left the loader off, and the plugin can't load its libs without it.
                     require_once __DIR__ . '/lib.php';
 
@@ -296,7 +452,7 @@ class Dj_App_Plugins {
 
                     // Caught per plugin: a bad id in one header must not stop the plugins after it.
                     try {
-                        $lib_res_obj = Dj_App_Lib::loadLib($extr_res_obj->dj_requires_lib, $lib_opts);
+                        $lib_res_obj = Dj_App_Lib::loadLib($meta_info['dj_requires_lib'], $lib_opts);
 
                         if (!empty($lib_res_obj->missing_libs)) {
                             $missing_libs = implode(', ', $lib_res_obj->missing_libs);
@@ -321,7 +477,7 @@ class Dj_App_Plugins {
                     }
                 }
 
-                $plugin_meta_info = $extr_res_obj->meta_info;
+                $plugin_meta_info = $meta_info;
                 $plugin_meta_info['plugin_file'] = $plugin_file;
 
                 // Carried so the load loop names a plugin the same way the switched-off check

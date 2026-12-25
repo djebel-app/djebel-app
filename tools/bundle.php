@@ -4,6 +4,12 @@
 // Author: Svetoslav Marinov | https://orbisius.com
 // Copyright: All Rights Reserved
 
+// The test suite loads this file for its class alone, and the class is there even after this
+// return, since PHP declares a class that extends nothing before the file runs.
+if (class_exists('Dj_App_Env', false) && Dj_App_Env::isInRunningUnitTests()) {
+    return;
+}
+
 // Get tool name for usage messages
 $tool_name = basename(__FILE__);
 
@@ -176,43 +182,7 @@ try {
 
     echo "Scanning plugins...\n";
 
-    $plugins = [];
-
-    // Scan and process site plugins from the site being bundled
-    $site_plugins_dir = $site_dir . '/dj-content/plugins';
-    $site_plugins_load_res = Dj_App_Plugins::loadPlugins(['dir' => $site_plugins_dir]);
-    $site_plugins = empty($site_plugins_load_res->data['plugins']) ? [] : $site_plugins_load_res->data['plugins'];
-
-    foreach ($site_plugins as $id => $plugin) {
-        $plugin_name = empty($plugin['dj_plugin_name']) ? '' : $plugin['dj_plugin_name'];
-        $plugin_version = empty($plugin['dj_version']) ? '1.0.0' : $plugin['dj_version'];
-        $plugin_type = empty($plugin['type']) ? 'site' : $plugin['type'];
-
-        $plugins[] = [
-            'id' => $id,
-            'type' => $plugin_type,
-            'name' => $plugin_name,
-            'version' => $plugin_version,
-        ];
-    }
-
-    // Scan and process system plugins from the site being bundled
-    $system_plugins_dir = $site_dir . '/.ht_djebel/app/plugins';
-    $system_plugins_load_res = Dj_App_Plugins::loadPlugins(['dir' => $system_plugins_dir, 'is_system' => true]);
-    $system_plugins = empty($system_plugins_load_res->data['plugins']) ? [] : $system_plugins_load_res->data['plugins'];
-
-    foreach ($system_plugins as $id => $plugin) {
-        $plugin_name = empty($plugin['dj_plugin_name']) ? '' : $plugin['dj_plugin_name'];
-        $plugin_version = empty($plugin['dj_version']) ? '1.0.0' : $plugin['dj_version'];
-        $plugin_type = empty($plugin['type']) ? 'system' : $plugin['type'];
-
-        $plugins[] = [
-            'id' => $id,
-            'type' => $plugin_type,
-            'name' => $plugin_name,
-            'version' => $plugin_version,
-        ];
-    }
+    $plugins = $tool->getPluginList($site_dir);
 
     echo "Found " . count($plugins) . " plugins\n\n";
 
@@ -384,10 +354,17 @@ try {
     }
 
     // Extract commit hash from PHAR header
-    $phar_header = file_get_contents($latest_phar, false, null, 0, 1024);
+    $phar_read_params = [ 'len_bytes' => 1024, ];
+    $phar_read_res = Dj_App_File_Util::readPartially($latest_phar, $phar_read_params);
+
+    if ($phar_read_res->isError()) {
+        throw new RuntimeException("Failed to read the PHAR header: $latest_phar ({$phar_read_res->msg})");
+    }
+
+    $phar_header = $phar_read_res->output;
     $djebel_app_git_commit = '';
 
-    if (preg_match('/DJEBEL_APP_TOOL_PKG_PHAR_BUILD_GIT_COMMIT.+[\'"]([a-f0-9]{7,40})[\'"]/', $phar_header, $commit_matches)) {
+    if (preg_match('/DJEBEL_APP_TOOL_PKG_PHAR_BUILD_GIT_COMMIT.+[\'"]([a-f\d]{7,40})[\'"]/', $phar_header, $commit_matches)) {
         $djebel_app_git_commit = $commit_matches[1];
         $short_hash = substr($djebel_app_git_commit, 0, 12);
         echo "PHAR commit: $short_hash\n";
@@ -460,6 +437,53 @@ try {
 exit($exit_code);
 
 class Djebel_Tool_Bundle {
+    /**
+     * Lists a site's plugins for the bundle's manifest, each with its id, type, name and version,
+     * from their headers alone: building a bundle runs no plugin's code. A folder with no main
+     * file, or a site plugin whose header can't be parsed, stays off the list.
+     * @param string $site_dir
+     * @return array
+     */
+    public function getPluginList($site_dir) {
+        $plugins = [];
+
+        $plugin_scans = [
+            'site' => [ 'dir' => $site_dir . '/dj-content/plugins', ],
+            'system' => [ 'dir' => $site_dir . '/.ht_djebel/app/plugins', 'is_system' => true, ],
+        ];
+
+        foreach ($plugin_scans as $default_type => $headers_params) {
+            $headers_res = Dj_App_Plugins::getHeaders($headers_params);
+            $plugin_headers = empty($headers_res->plugins) ? [] : $headers_res->plugins;
+            $is_system = !empty($headers_params['is_system']);
+
+            foreach ($plugin_headers as $plugin_header) {
+                if (!empty($plugin_header['file_error'])) {
+                    continue;
+                }
+
+                // A system plugin may carry no header, as the loader allows.
+                if (!$is_system && !empty($plugin_header['header_error'])) {
+                    continue;
+                }
+
+                $meta_info = $plugin_header['meta_info'];
+                $plugin_name = empty($meta_info['dj_plugin_name']) ? '' : $meta_info['dj_plugin_name'];
+                $plugin_version = empty($meta_info['dj_version']) ? '1.0.0' : $meta_info['dj_version'];
+                $plugin_type = empty($meta_info['type']) ? $default_type : $meta_info['type'];
+
+                $plugins[] = [
+                    'id' => $plugin_header['plugin_id'],
+                    'type' => $plugin_type,
+                    'name' => $plugin_name,
+                    'version' => $plugin_version,
+                ];
+            }
+        }
+
+        return $plugins;
+    }
+
     function compareVersions($a, $b) {
         // Extract version from filename: djebel-app-1.2.3.phar
         $pattern = '/djebel-app-(.+)\.phar$/';

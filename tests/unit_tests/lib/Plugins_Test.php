@@ -369,6 +369,221 @@ class Dj_App_Plugins_Test extends TestCase {
     }
 
     /**
+     * Pins that the headers come back without any plugin's code running, since a tool lists a
+     * site's plugins this way, with the id the header names, and with a reason for a folder that
+     * has no main file or a main file with no header.
+     */
+    public function testGetHeadersReadsHeadersWithoutRunningPlugins()
+    {
+        $plugins_dir = $this->createPluginsDir('dj_header_plugins');
+
+        $plugin_src = "<?php\n/*\ndj_plugin_name: Header Only\ndj_version: 2.5.0\ndj_plugin_id: header-named-id\n*/\n\nclass Dj_App_Test_Header_Only_Ran {}\n";
+        $this->writePluginFixture($plugins_dir . '/header-only/plugin.php', $plugin_src);
+        $this->writePluginFixture($plugins_dir . '/no-header/plugin.php', "<?php\n");
+        $this->writePluginFixture($plugins_dir . '/no-main-file/readme.md', "no main file here\n");
+
+        $headers_params = [ 'dir' => $plugins_dir, ];
+        $headers_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+        $plugin_headers = [];
+
+        foreach ($headers_res_obj->plugins as $plugin_header) {
+            $plugin_headers[$plugin_header['dir_plugin_id']] = $plugin_header;
+        }
+
+        $this->assertTrue($headers_res_obj->isSuccess(), 'the headers were listed');
+        $this->assertCount(3, $plugin_headers, 'one entry per plugin folder');
+        $this->assertFalse(class_exists('Dj_App_Test_Header_Only_Ran', false), 'no plugin code ran');
+        $this->assertEquals('header-named-id', $plugin_headers['header-only']['plugin_id'], 'the id the header names');
+        $this->assertEquals('2.5.0', $plugin_headers['header-only']['meta_info']['dj_version'], 'the header was read');
+        $this->assertEmpty($plugin_headers['header-only']['file_error'], 'a readable plugin has no file error');
+        $this->assertNotEmpty($plugin_headers['no-header']['header_error'], 'a main file with no header says so');
+        $this->assertEquals('main plugin file not found', $plugin_headers['no-main-file']['file_error'], 'a folder with no main file says so');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($plugins_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
+     * Pins that the cache answers a second call, and that an edited, added or removed plugin is
+     * read again on the very next call, which is what keeps a cached header from going stale.
+     */
+    public function testGetHeadersAnswersFromTheCacheUntilAPluginChanges()
+    {
+        $plugins_dir = $this->createPluginsDir('dj_cached_plugins');
+        $first_file = $plugins_dir . '/cached-a/plugin.php';
+        $this->writePluginFixture($first_file, "<?php\n/*\ndj_plugin_name: Cached A\ndj_version: 1.0.0\n*/\n");
+
+        $headers_params = [ 'dir' => $plugins_dir, ];
+        $cold_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+        $warm_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+        $this->assertFalse($cold_res_obj->from_cache, 'the first call reads the files');
+        $this->assertEmpty($cold_res_obj->cache_error, 'the headers were kept in the cache');
+        $this->assertTrue($warm_res_obj->from_cache, 'the second call is answered from the cache');
+        $this->assertEquals($cold_res_obj->plugins, $warm_res_obj->plugins, 'the cache gives the same entries');
+
+        $this->writePluginFixture($first_file, "<?php\n/*\ndj_plugin_name: Cached A\ndj_version: 2.0.10\n*/\n");
+        $edited_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+        $this->assertFalse($edited_res_obj->from_cache, 'an edited plugin is read again');
+        $this->assertEquals('2.0.10', $edited_res_obj->plugins[0]['meta_info']['dj_version'], 'the edit shows');
+
+        $second_file = $plugins_dir . '/cached-b/plugin.php';
+        $this->writePluginFixture($second_file, "<?php\n/*\ndj_plugin_name: Cached B\n*/\n");
+        $added_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+        $this->assertFalse($added_res_obj->from_cache, 'an added plugin is read');
+        $this->assertCount(2, $added_res_obj->plugins, 'the added plugin is listed');
+
+        $second_dir = dirname($second_file);
+        $rmdir_res = Dj_App_File_Util::rmdir($second_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the second plugin fixture was removed');
+
+        $removed_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+        $this->assertFalse($removed_res_obj->from_cache, 'a removed plugin is noticed');
+        $this->assertCount(1, $removed_res_obj->plugins, 'the removed plugin is gone');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($plugins_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
+     * Pins that a main file that can't be read is reported and never kept, so the plugin is read
+     * again once it can be, instead of staying skipped until the cache entry expires.
+     */
+    public function testGetHeadersKeepsNoFailedRead()
+    {
+        $plugins_dir = $this->createPluginsDir('dj_unreadable_plugins');
+        $plugin_file = $plugins_dir . '/locked-out/plugin.php';
+        $this->writePluginFixture($plugin_file, "<?php\n/*\ndj_plugin_name: Locked Out\n*/\n");
+
+        $chmod_res = chmod($plugin_file, 0000);
+        $this->assertTrue($chmod_res, 'Failed to make the plugin fixture unreadable');
+
+        if (is_readable($plugin_file)) {
+            $restore_res = chmod($plugin_file, 0644);
+            $this->assertTrue($restore_res, 'Failed to make the plugin fixture readable again');
+            $this->markTestSkipped('This user can read a file with no permissions, root for example');
+        }
+
+        $headers_params = [ 'dir' => $plugins_dir, ];
+        $failed_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+        $again_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+        $chmod_res = chmod($plugin_file, 0644);
+        $this->assertTrue($chmod_res, 'Failed to make the plugin fixture readable again');
+
+        $readable_res_obj = Dj_App_Plugins::getHeaders($headers_params);
+
+        $this->assertNotEmpty($failed_res_obj->plugins[0]['file_error'], 'the failed read is reported');
+        $this->assertFalse($again_res_obj->from_cache, 'the failed read was not kept');
+        $this->assertEmpty($readable_res_obj->plugins[0]['file_error'], 'the file is read once it can be');
+        $this->assertEquals('Locked Out', $readable_res_obj->plugins[0]['meta_info']['dj_plugin_name'], 'its header shows');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($plugins_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
+     * Pins that every rule the loader applies decides the same with the headers from the cache as
+     * with headers it read: the switch by folder id and by the header's id, the PHP version, a
+     * missing lib, a missing header or main file, the load order, and a list value in a header.
+     */
+    public function testLoadPluginsDecidesTheSameWithCachedHeaders()
+    {
+        $plugins_dir = $this->createPluginsDir('dj_rule_plugins');
+
+        $plugin_sources = [
+            'aaa-off' => "<?php\n/*\ndj_plugin_name: Off By Folder\n*/\n",
+            'bbb-header-id' => "<?php\n/*\ndj_plugin_name: Off By Header Id\ndj_plugin_id: renamed-id\n*/\n",
+            'ccc-newer-php' => "<?php\n/*\ndj_plugin_name: Newer PHP\ndj_min_php_ver: 99.0\n*/\n",
+            'ddd-missing-lib' => "<?php\n/*\ndj_plugin_name: Missing Lib\ndj_requires_lib: djebel-absent-lib\n*/\n",
+            'eee-no-header' => "<?php\n",
+            'ggg-late' => "<?php\n/*\ndj_plugin_name: Late\ndj_load_priority: 90\ndj_tags: [one, two]\n*/\n",
+            'hhh-early' => "<?php\n/*\ndj_plugin_name: Early\ndj_load_priority: 5\n*/\n",
+        ];
+
+        foreach ($plugin_sources as $plugin_folder => $plugin_src) {
+            $this->writePluginFixture($plugins_dir . '/' . $plugin_folder . '/plugin.php', $plugin_src);
+        }
+
+        $this->writePluginFixture($plugins_dir . '/fff-no-main-file/readme.md', "no main file here\n");
+
+        $switched_off_plugins = [
+            'aaa_off' => 'active = 0',
+            'renamed_id' => 'load_if_url does not match this request',
+        ];
+
+        $load_params = [
+            'dir' => $plugins_dir,
+            'switched_off_plugins' => $switched_off_plugins,
+        ];
+
+        $cold_res_obj = Dj_App_Plugins::loadPlugins($load_params);
+        $warm_headers_res_obj = Dj_App_Plugins::getHeaders($load_params);
+        $warm_res_obj = Dj_App_Plugins::loadPlugins($load_params);
+
+        $skipped_reasons = [];
+
+        foreach ($warm_res_obj->skipped_plugins as $skipped_plugin) {
+            $skipped_reasons[$skipped_plugin['plugin_id']] = $skipped_plugin['reason'];
+        }
+
+        $expected_reasons = [
+            'aaa-off' => 'active = 0',
+            'renamed-id' => 'load_if_url does not match this request',
+            'ccc-newer-php' => 'PHP version is too low. Required: 99.0',
+            'ddd-missing-lib' => 'Required lib is missing: djebel-absent-lib',
+            'eee-no-header' => 'Missing field separator : in meta data',
+            'fff-no-main-file' => 'main plugin file not found',
+        ];
+
+        $loaded_files = array_keys($warm_res_obj->plugins);
+        $early_file = $plugins_dir . '/hhh-early/plugin.php';
+        $late_file = $plugins_dir . '/ggg-late/plugin.php';
+
+        $this->assertTrue($warm_headers_res_obj->from_cache, 'the second run has the headers from the cache');
+        $this->assertEquals($cold_res_obj->skipped_plugins, $warm_res_obj->skipped_plugins, 'the same plugins are skipped, for the same reasons');
+        $this->assertSame($cold_res_obj->plugins, $warm_res_obj->plugins, 'the same plugins load, in the same order, with the same headers');
+        $this->assertEquals($expected_reasons, $skipped_reasons, 'each rule skipped its plugin with its reason');
+        $this->assertSame([ $early_file, $late_file, ], $loaded_files, 'the load order follows dj_load_priority');
+        $this->assertSame([ 'one', 'two', ], $warm_res_obj->plugins[$late_file]['dj_tags'], 'a list value comes back from the cache as a list');
+
+        $rmdir_res = Dj_App_File_Util::rmdir($plugins_dir);
+        $this->assertFalse($rmdir_res->isError(), 'the plugins fixture was removed');
+    }
+
+    /**
+     * A fresh plugins dir, empty.
+     * @param string $prefix
+     * @return string
+     */
+    private function createPluginsDir($prefix)
+    {
+        $plugins_dir_opts = [
+            'prefix' => $prefix,
+            'ext' => '',
+        ];
+
+        $plugins_dir = Dj_App_File_Util::generateTempFile($plugins_dir_opts);
+
+        return $plugins_dir;
+    }
+
+    /**
+     * Writes one fixture file of a plugins dir, its folders included.
+     * @param string $file
+     * @param string $src
+     * @return void
+     */
+    private function writePluginFixture($file, $src)
+    {
+        $write_res = Dj_App_File_Util::write($file, $src);
+        $this->assertTrue($write_res->isSuccess(), 'Failed to write the plugin fixture ' . $file);
+    }
+
+    /**
      * An existing DIRECTORY to point the app error log at, so the write must fail.
      * @return string
      */
