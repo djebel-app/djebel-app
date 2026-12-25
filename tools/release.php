@@ -125,6 +125,9 @@ try {
         $package_type = 'theme';
     }
 
+    // The file whose header names the version. djebel-app has none, its version is a constant.
+    $header_file = '';
+
     if ($package_type === 'app') {
         // Packaging djebel-app
         $target_dir = $app_dir;
@@ -141,34 +144,7 @@ try {
 
         $target_name = basename($target_dir);
         $build_dir = empty($build_dir_input) ? $app_dir . '/build/plugins' : $build_dir_input;
-
-        // Read version from plugin.php header
-        $plugin_file = $target_dir . '/plugin.php';
-
-        if (!file_exists($plugin_file)) {
-            throw new RuntimeException("plugin.php not found in $target_dir");
-        }
-
-        $header_content = file_get_contents($plugin_file);
-
-        // Extract header block between /* ... */
-        $header_matches = [];
-        $has_header = preg_match('#/\*(.+?)\*/#si', $header_content, $header_matches);
-
-        if (empty($has_header)) {
-            throw new RuntimeException("Could not find header block in plugin.php");
-        }
-
-        $header_block = $header_matches[1];
-
-        // Extract version from header: "dj_version: 1.0.0", not "dj_stable_version: 1.0.0"
-        $ver_matches = [];
-
-        if (!preg_match('#^\s*dj_version\s*:\s*([\d]+\.[\d]+[\.\d]*\S*)\s*$#mi', $header_block, $ver_matches)) {
-            throw new RuntimeException("Could not find dj_version in plugin.php header");
-        }
-
-        $version = trim($ver_matches[1]);
+        $header_file = $target_dir . '/plugin.php';
     } else {
         // Theme
         $dir_input = $theme_dir_input;
@@ -180,34 +156,43 @@ try {
 
         $target_name = basename($target_dir);
         $build_dir = empty($build_dir_input) ? $app_dir . '/build/themes' : $build_dir_input;
+        $header_file = $target_dir . '/index.php';
+    }
 
-        // Read version from theme index.php header
-        $theme_file = $target_dir . '/index.php';
+    if (!empty($header_file)) {
+        $header_file_name = basename($header_file);
+        $read_res_obj = Dj_App_File_Util::readPartially($header_file);
 
-        if (!file_exists($theme_file)) {
-            throw new RuntimeException("index.php not found in $target_dir");
+        if ($read_res_obj->isError()) {
+            throw new RuntimeException("Could not read $header_file_name in $target_dir: " . $read_res_obj->msg);
         }
 
-        $header_content = file_get_contents($theme_file);
+        $header_res_obj = Dj_App_Util::extractMetaInfo($read_res_obj->output);
 
-        // Extract header block between /* ... */
-        $header_matches = [];
-        $has_header = preg_match('#/\*(.+?)\*/#si', $header_content, $header_matches);
-
-        if (empty($has_header)) {
-            throw new RuntimeException("Could not find header block in theme index.php");
+        if ($header_res_obj->isError()) {
+            throw new RuntimeException("Could not find a header in $header_file_name: " . $header_res_obj->msg);
         }
 
-        $header_block = $header_matches[1];
+        $version = Dj_App_Util::getField('dj_version', $header_res_obj->meta_info);
 
-        // Extract version from header: "dj_version: 1.0.0", not "dj_stable_version: 1.0.0"
-        $ver_matches = [];
-
-        if (!preg_match('#^\s*dj_version\s*:\s*([\d]+\.[\d]+[\.\d]*\S*)\s*$#mi', $header_block, $ver_matches)) {
-            throw new RuntimeException("Could not find dj_version in theme index.php header");
+        if (empty($version)) {
+            throw new RuntimeException("Could not find dj_version in $header_file_name header");
         }
 
-        $version = trim($ver_matches[1]);
+        // The version becomes part of the zip's name, and a slash in it can put the zip into
+        // another folder. 1.0.0 and 1.0.0-beta pass, latest and 1.0/../x don't.
+        $version_extra_chars = [ '.', '-', '_', '+', ];
+        $is_version = false;
+
+        if (Dj_App_String_Util::isAlphaNumericExt($version, $version_extra_chars)) {
+            // The numbers on both sides of the first dot; one that is missing comes back as null
+            $version_nums = sscanf($version, '%[0-9].%[0-9]');
+            $is_version = isset($version_nums[1]);
+        }
+
+        if (!$is_version) {
+            throw new RuntimeException("dj_version in $header_file_name must be a number such as 1.0.0");
+        }
     }
 
     if (empty($version)) {
