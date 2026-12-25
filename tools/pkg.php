@@ -167,7 +167,7 @@ try {
             }
 
             if ($has_phar_param_and_still_ro) {
-                throw new Exception("Cannot create phar. phar.readonly is enabled and cannot be overridden for some reason.");
+                throw new RuntimeException("Cannot create phar. phar.readonly is enabled and cannot be overridden for some reason.");
             }
 
             $script_path = __FILE__;
@@ -191,7 +191,7 @@ try {
                 exec($command, $output, $exit_code);
                 echo join('', $output) . "\n"; // output already has new lines
             } else {
-                throw new Exception("Cannot restart the app with -d phar.readonly=0 please do it manually or set phar.readonly=0 in php.ini");
+                throw new RuntimeException("Cannot restart the app with -d phar.readonly=0 please do it manually or set phar.readonly=0 in php.ini");
             }
 
             exit($exit_code); // this is the parent no need to continue
@@ -226,6 +226,22 @@ try {
             } else {
                 Dj_App_Cli_Util::stderr("Warning: Could not delete [$clean_up_file]");
             }
+        }
+    }
+
+    // Both the PHAR and the source ZIP say when and from which commit they were built
+    $built_date = date('r');
+    $git_commit = '';
+
+    if (function_exists('exec')) {
+        // -C: the tool can be started from any folder, another project's repo included
+        $git_cmd = 'git -C ' . escapeshellarg($app_dir) . ' rev-list -1 HEAD';
+        $git_output = [];
+        $git_exit_code = 1;
+        $git_res = exec($git_cmd, $git_output, $git_exit_code);
+
+        if ($git_exit_code == 0 && !empty($git_res)) {
+            $git_commit = $git_res;
         }
     }
 
@@ -316,17 +332,12 @@ try {
             throw new RuntimeException("Failed to build PHAR from directory: [$src_root]");
         }*/
 
-        $built_date = date('r');
-
         // Customize the stub to add the shebang (only for CLI)
         $stub = '';
         // $stub .= "#!/usr/bin/env php\n"; // commented out for web usage
 
         $php_header_rows = [];
         $php_header_rows[] = "define('DJEBEL_APP_TOOL_PKG_PHAR_BUILD_DATE', '$built_date');";
-
-        $git_output = function_exists('shell_exec') ? shell_exec("git rev-list -1 HEAD") : '';
-        $git_commit = empty($git_output) ? '' : trim($git_output);
 
         if (!empty($git_commit)) {
             $php_header_rows[] = "define('DJEBEL_APP_TOOL_PKG_PHAR_BUILD_GIT_COMMIT', '$git_commit');";

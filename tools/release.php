@@ -231,10 +231,13 @@ try {
     ];
 
     foreach ($ozip_candidates as $candidate) {
-        $which_result = trim((string) shell_exec('which ' . escapeshellarg($candidate) . ' 2>/dev/null'));
+        $which_cmd = 'which ' . escapeshellarg($candidate) . ' 2>/dev/null';
+        $which_output = [];
+        $which_exit_code = 1;
+        $which_res = exec($which_cmd, $which_output, $which_exit_code);
 
-        if (!empty($which_result)) {
-            $ozip_bin = $which_result;
+        if ($which_exit_code == 0 && !empty($which_res)) {
+            $ozip_bin = $which_res;
             break;
         }
 
@@ -293,8 +296,8 @@ try {
     $cmd = implode(' ', $ozip_args);
 
     // Remove old zip if exists
-    if (!$is_dry_run && file_exists($zip_path)) {
-        unlink($zip_path);
+    if (!$is_dry_run && file_exists($zip_path) && !unlink($zip_path)) {
+        throw new RuntimeException("Failed to remove the old zip: $zip_path");
     }
 
     echo "Running: $cmd\n";
